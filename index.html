@@ -37,7 +37,7 @@
 (() => {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (new URLSearchParams(location.search).get('music') === '0' || !AC) return;
-  const MUSIC_GAIN = 0.33, MUSIC_FADE = 0.4, FLOOR = 0.001;   // FLOOR: -48 dB, an exponential ramp's start
+  const MUSIC_GAIN = 0.44, MUSIC_FADE = 0.4, FLOOR = 0.001;   // gain: Jon, "a little louder" twice (0.25, 0.33, 0.44); FLOOR: -48 dB, an exponential ramp's start
   const ext = document.createElement('audio').canPlayType('audio/ogg; codecs="vorbis"') !== '' ? 'ogg' : 'm4a';
   const XF = ext === 'ogg' ? 0.04 : 0.1, base = 'music/voidfare-drumless-loop30-stereo';
   const load = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(url + ' ' + r.status); return r.arrayBuffer(); });
@@ -76,6 +76,9 @@
     const v = voice(b, true), now = ctx.currentTime;
     if (!head) { v.n.start(now); music.part = 'full'; go(); return; }
     const T = now + 0.1;
+    // silent until its ramp: the node's start and the gain's first event can land one sample apart, and a default
+    // gain of 1 there played that sample twice (a one-sample click, caught in recordings of the handover)
+    v.g.gain.value = 0;
     if (T + XF < head.end - 0.05) {   // hand over mid-head: same position in the same samples, crossfaded
       v.n.start(T, T - head.t0);
       v.g.gain.setValueAtTime(0, T); v.g.gain.linearRampToValueAtTime(1, T + XF);
