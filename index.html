@@ -116,7 +116,7 @@
   const FRONT = [[MARK[0][0], 1.0]];
 
   // ---- sizes (set by layout): W x H canvas pixels, S = scale against the 1080-line originals, F = focal length
-  let W = 2, H = 2, CX = 1, CY = 1, S = 1, SM = 1, F = 1400, ZR = 1400, restW = 560, SZ = 42000, LW = 2.2;
+  let W = 2, H = 2, CX = 1, CY = 1, S = 1, SM = 1, STW = 1.6, F = 1400, ZR = 1400, restW = 560, SZ = 42000, LW = 2.2;
   let stars = [];
   const view = document.getElementById('stage');
   const mk = () => document.createElement('canvas');
@@ -235,7 +235,7 @@
     gctx.globalCompositeOperation = 'lighter'; gctx.lineCap = 'round';
     // stars: a streak from where each star was 1/30 s ago to where it is now
     const da = travel(t) * SZ, db = travel(t - 1 / 30) * SZ;
-    gctx.lineWidth = 1.6 * Math.max(S, 0.75);
+    gctx.lineWidth = STW;
     for (const s of stars) {
       const za = wrapZ(s.z - da), zb = wrapZ(s.z - db);
       const ax = CX + F * (s.x - camX) / za, ay = CY + F * (s.y - camY) / za;
@@ -428,6 +428,9 @@
     // that is S exactly; on a portrait phone the mark is 0.72 x the width, about 1.64 x larger against S, and sizing
     // its lines and bloom by S drew them ~61% as thick as desktop (Jon, 2026-12-04: "mobile doesn't look the same").
     SM = H <= W ? S : restW / (0.44 * 1080); LW = 2.2 * Math.max(SM, 0.65);
+    // stars: on a portrait phone S follows the 390-point short side, which drew them ~0.6 points wide against 1.33 on
+    // a 1440x900 desktop ("the stars are less legible", Jon 2026-12-04); there they get desktop's on-screen width
+    STW = 1.6 * Math.max(S, 0.75); if (H > W) STW = Math.max(STW, (1.6 * 900 / 1080) * sc);
     grey.width = glc.width = view.width = W; grey.height = glc.height = view.height = H;
     if (GLOWUP) { rgc.width = W; rgc.height = H; }
     markDirty = true;
