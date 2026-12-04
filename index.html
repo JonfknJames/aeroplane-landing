@@ -67,12 +67,13 @@
   // brighter up until its current glow, and no shimmer"): the settled mark, still, its strength ramped from 0 over FD s
   // starting at FS. The colour map turns that ramp into navy, blue, violet, lavender, then the settled white.
   const FADE = params.get('intro') === 'fade';
-  const FS = 0.4, FD = 4.0;
-  // The nine stacked taps fill the line's core early, so a plain ramp is 80% bright at 30% strength and then creeps.
-  // This table is the measured inverse (mean brightness of the mark against strength, 2026-12-03): [brightness,
-  // strength] pairs, so the mark brightens at one steady rate and stops at full (one speed, hard stop).
-  const FADE_LUT = [[0, 0], [0.1, 0.054], [0.2, 0.078], [0.3, 0.104], [0.4, 0.136], [0.5, 0.168], [0.6, 0.199],
-    [0.7, 0.238], [0.8, 0.298], [0.85, 0.359], [0.9, 0.463], [0.95, 0.645], [1, 1]];
+  const FS = 0.4, FD = 12.0;                         // 4 s was too quick: "much, much slower" (Jon, 2026-12-03)
+  // A linear gain brightens unevenly (the colour map and bloom are not linear). This table is the measured inverse
+  // (frame-by-frame mean brightness of the mark against gain, scratch trace.js, 2026-12-03): [brightness, gain] pairs,
+  // so the mark brightens at one steady rate and stops at full (one speed, hard stop).
+  const FADE_LUT = [[0, 0], [0.05, 0.063], [0.1, 0.128], [0.15, 0.168], [0.2, 0.204], [0.25, 0.248], [0.3, 0.297],
+    [0.35, 0.332], [0.4, 0.362], [0.45, 0.394], [0.5, 0.432], [0.55, 0.484], [0.6, 0.526], [0.65, 0.563],
+    [0.7, 0.603], [0.75, 0.656], [0.8, 0.713], [0.85, 0.766], [0.9, 0.831], [0.95, 0.914], [1, 1]];
   function fadeRamp(u) {
     for (let i = 1; i < FADE_LUT.length; i++) {
       const [b1, f1] = FADE_LUT[i];
@@ -248,14 +249,27 @@
     glisten(t);
   }
 
-  // the fade entrance: the settled mark's own nine taps at rest, all scaled by one ramp. At u = 1 this draws exactly
-  // what the fly-in's settled frame draws, so both entrances end on the same frame.
+  // the fade entrance. Scaling the taps' alpha in the 8-bit grey buffer moved the faint mark in 1/255 steps: 38 of
+  // 241 frames froze and one jumped nine times the usual change (trace, 2026-12-03, Jon: "it does a bit of a jump").
+  // So while it fades, the settled mark is drawn ONCE into its own layer (glc) at full strength, and the GPU adds
+  // fadeGain x that layer to the stars in half float before the bloom: no steps at any speed. From u = 1 on, the mark
+  // is drawn into the grey buffer exactly as the fly-in's settled frame draws it, so both entrances end on that frame.
+  let fadeGain = -1, markDirty = true, markStale = true;   // fadeGain < 0: the mark is in the grey buffer
   function drawFade(t) {
     const u = clamp((t - FS) / FD, 0, 1);
-    if (u <= 0) return;
-    const f = fadeRamp(u), mp = { yaw: 0, pitch: 0, roll: 0, dk: 0, sx: 0, sy: 0, z: ZR };
-    gctx.lineWidth = LW;
-    for (const [, w] of TAPS) strokeModel(MARK, mp, w * smooth(t / 0.8) * f);
+    const mp = { yaw: 0, pitch: 0, roll: 0, dk: 0, sx: 0, sy: 0, z: ZR };
+    if (u >= 1 || !gl) {
+      fadeGain = -1; gctx.lineWidth = LW;
+      for (const [, w] of TAPS) strokeModel(MARK, mp, w * smooth(t / 0.8) * fadeRamp(u));
+      return;
+    }
+    fadeGain = fadeRamp(u);                           // its own ramp only (the stars' 0.8 s fade-in left a kink)
+    if (markDirty) {                                  // after a resize: redraw the settled mark into its layer
+      glctx.globalCompositeOperation = 'source-over'; glctx.fillStyle = '#000'; glctx.fillRect(0, 0, W, H);
+      glctx.globalCompositeOperation = 'lighter'; glctx.lineCap = 'round'; glctx.lineWidth = LW;
+      for (const [, w] of TAPS) strokeModel(MARK, mp, w, glctx);
+      markDirty = false; markStale = true;
+    }
   }
 
   // ---- GPU post: three-layer bloom (v19: blur 6, 22, 80 px at 0.6, 0.45, 0.32), Bayer dither, the wire palette
@@ -268,7 +282,9 @@
     ' for (int i = 1; i < 64; i++) { if (i > n) break; float w = exp(-0.5 * float(i * i) / (sigma * sigma));\n' +
     '  acc += w * (texture(s, uv + dir * float(i)).r + texture(s, uv - dir * float(i)).r); ws += 2.0 * w; }\n' +
     ' o = vec4(acc / ws, 0.0, 0.0, 1.0); }';
-  const FS_FINAL = '#version 300 es\nprecision highp float; uniform sampler2D g, b0, b1, b2; uniform vec3 k; in vec2 uv; out vec4 o;\n' +
+  const FS_COMB = '#version 300 es\nprecision highp float; uniform sampler2D g, m; uniform float k; in vec2 uv; out vec4 o;\n' +
+    'void main(){ o = vec4(min(texture(g, uv).r + k * texture(m, uv).r, 1.0), 0.0, 0.0, 1.0); }';
+  const FS_FINAL ='#version 300 es\nprecision highp float; uniform sampler2D g, b0, b1, b2; uniform vec3 k; in vec2 uv; out vec4 o;\n' +
     'const float A[6] = float[6](' + STOPS.map((s) => s[0].toFixed(2)).join(',') + ');\n' +
     'const vec3 C[6] = vec3[6](' + STOPS.map((s) => 'vec3(' + s[1].map((c) => (c / 255).toFixed(5)).join(',') + ')').join(',') + ');\n' +
     'const float B[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);\n' +
@@ -279,7 +295,7 @@
     ' float u = clamp((v - A[j]) / (A[j + 1] - A[j]), 0.0, 1.0); u = u * u * (3.0 - 2.0 * u);\n' +
     ' o = vec4(mix(C[j], C[j + 1], u), 1.0); }';
 
-  let gl = null, prog = {}, greyTex = null, levels = [], halfFloat = false;
+  let gl = null, prog = {}, greyTex = null, markTex = null, comb = null, levels = [], halfFloat = false;
   function compile(fs) {
     const p = gl.createProgram();
     for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) {
@@ -306,16 +322,18 @@
     gl = view.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: FIX !== null });
     if (!gl) return false;
     halfFloat = !!gl.getExtension('EXT_color_buffer_float');
-    prog = { copy: compile(FS_COPY), blur: compile(FS_BLUR), fin: compile(FS_FINAL) };
+    prog = { copy: compile(FS_COPY), blur: compile(FS_BLUR), fin: compile(FS_FINAL), comb: compile(FS_COMB) };
     const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    greyTex = tex(0, 0);
+    greyTex = tex(0, 0); markTex = tex(0, 0); markStale = true;
     return true;
   }
   function sizeGL() {
     for (const L of levels) for (const r of [L.down, L.tmp, L.out]) { gl.deleteTexture(r.t); gl.deleteFramebuffer(r.fb); }
     levels = [];
+    if (comb) { gl.deleteTexture(comb.t); gl.deleteFramebuffer(comb.fb); comb = null; }
+    if (FADE) comb = target(W, H);                    // stars + gain x mark, full size, half float
     for (let i = 0; i < 3; i++) {                     // 1/2, 1/4, 1/8 resolution, one per bloom layer
       const f = 2 << i, w = Math.max(1, Math.round(W / f)), h = Math.max(1, Math.round(H / f));
       levels.push({ f, down: target(w, h), tmp: target(w, h), out: target(w, h) });
@@ -329,8 +347,17 @@
     gl.bindTexture(gl.TEXTURE_2D, greyTex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, grey);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     let src = greyTex;
+    if (fadeGain >= 0 && comb) {
+      if (markStale) { gl.bindTexture(gl.TEXTURE_2D, markTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, glc); markStale = false; }
+      pass(prog.comb, comb.fb, W, H, () => {
+        bind(prog.comb, 'g', 0, greyTex); bind(prog.comb, 'm', 1, markTex);
+        gl.uniform1f(gl.getUniformLocation(prog.comb, 'k'), fadeGain);
+      });
+      src = comb.t;
+    }
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    const base = src;
     levels.forEach((L, i) => {
       pass(prog.copy, L.down.fb, L.down.w, L.down.h, () => bind(prog.copy, 's', 0, src));
       src = L.down.t;
@@ -344,7 +371,7 @@
       }
     });
     pass(prog.fin, null, W, H, () => {
-      bind(prog.fin, 'g', 0, greyTex);
+      bind(prog.fin, 'g', 0, base);
       levels.forEach((L, i) => bind(prog.fin, 'b' + i, i + 1, L.out.t));
       gl.uniform3f(gl.getUniformLocation(prog.fin, 'k'), BLOOM[0][1], BLOOM[1][1], BLOOM[2][1]);
     });
@@ -376,6 +403,7 @@
     CX = W / 2; CY = H / 2; S = Math.min(W, H) / 1080; F = 1400 * S; LW = 2.2 * Math.max(S, 0.65);
     restW = Math.min(0.44 * H, 0.72 * W); ZR = F * MARK_W / restW;
     grey.width = glc.width = view.width = W; grey.height = glc.height = view.height = H;
+    markDirty = true;
     SZ = F * 30;
     const r = rng(1978); stars = [];
     for (let i = 0; i < 760; i++) stars.push({ x: (r() - 0.5) * W * 7, y: (r() - 0.5) * H * 7, z: r() * SZ, g: 0.25 + r() * 0.45 });
