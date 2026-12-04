@@ -548,7 +548,47 @@
       '\n' + navigator.userAgent;
     document.body.appendChild(el);
   }
-  window.__aeroplane = { markPose, HOLD, T1, render: (tt) => { t = tt; render(); }, get press() { return press; } };
+  // Music (temporary, Jon 2026-12-04): a 30-bar loop, 85.668 s at 48 kHz, whose end already crossfades into its start.
+  // An <audio loop> tag, or any MP3/AAC, leaves a gap at each repeat (encoder padding, element restart), so it plays
+  // through Web Audio as one looping buffer at low gain. Browsers allow sound only after a tap, click or key, so it fades
+  // in on the first one. M toggles it; it pauses in a background tab; ?music=0 turns it off.
+  const MUSIC_GAIN = 0.25, MUSIC_FADE = 2.0;
+  let music = null;   // { ctx, gain, on }
+  if (params.get('music') !== '0' && (window.AudioContext || window.webkitAudioContext)) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ogg = document.createElement('audio').canPlayType('audio/ogg; codecs="vorbis"') !== '';
+    const src = (ext) => 'music/voidfare-drumless-loop30-stereo.' + ext;
+    const bytes = fetch(src(ogg ? 'ogg' : 'm4a')).then((r) => r.arrayBuffer());
+    bytes.catch(() => {});
+    const decode = (ctx, buf) => new Promise((ok, no) => ctx.decodeAudioData(buf, ok, no));
+    const fadeTo = (v, s) => { const g = music.gain.gain, now = music.ctx.currentTime; g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(v, now + s); };
+    const unlock = (ev) => {
+      if (music) { if (music.on && music.ctx.state !== 'running' && !document.hidden) music.ctx.resume(); return; }
+      let ctx; try { ctx = new AC({ sampleRate: 48000 }); } catch (e) { ctx = new AC(); }   // 48 kHz: no resampling at the join
+      const gain = ctx.createGain(); gain.gain.value = 0; gain.connect(ctx.destination);
+      music = { ctx, gain, on: true, t0: ev.timeStamp };   // t0: the M press that starts it must not also mute it
+      ctx.resume();
+      bytes.then((b) => decode(ctx, b))
+        .catch(() => fetch(src('m4a')).then((r) => r.arrayBuffer()).then((b) => decode(ctx, b)))
+        .then((buffer) => {
+          const node = ctx.createBufferSource(); node.buffer = buffer; node.loop = true; node.connect(gain); node.start();
+          if (music.on) fadeTo(MUSIC_GAIN, MUSIC_FADE);
+        })
+        .catch((err) => console.error('music could not play', err));
+    };
+    for (const type of ['pointerdown', 'pointerup', 'touchend', 'keydown']) addEventListener(type, unlock, { passive: true });
+    addEventListener('keydown', (ev) => {
+      if (!music || (ev.key !== 'm' && ev.key !== 'M') || ev.repeat || ev.timeStamp === music.t0) return;
+      music.on = !music.on;
+      if (music.on) { music.ctx.resume(); fadeTo(MUSIC_GAIN, 0.6); } else fadeTo(0, 0.4);
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!music) return;
+      if (document.hidden) music.ctx.suspend(); else if (music.on) music.ctx.resume();
+    });
+  }
+  window.__aeroplane = { markPose, HOLD, T1, render: (tt) => { t = tt; render(); }, get press() { return press; },
+    get music() { return music && { state: music.ctx.state, gain: music.gain.gain.value, on: music.on, rate: music.ctx.sampleRate }; } };
   window.__motionDuration = HOLD;
   window.__ready = true;
 })();

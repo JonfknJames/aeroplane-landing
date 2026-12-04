@@ -17,6 +17,10 @@ there from the first frame with a dim glow (one copy of its outline at half stre
 - Touch-to-glow: on a touch screen, a finger down (tap, hold or a swipe) doubles the glow's strength on a steady
   0.25 s ramp, and letting go brings it back over 0.6 s (`PRESS_GAIN`, `PRESS_UP`, `PRESS_DOWN`). Off with reduced
   motion; `?press=0..1` holds a level for stills.
+- Music (temporary): `music/voidfare-drumless-loop30-stereo.ogg` (M4A where OGG Vorbis can't play), a 30-bar loop
+  whose end crossfades into its start. It plays through Web Audio as one looping buffer (no gap at the join), fades
+  in at gain 0.25 (`MUSIC_GAIN`) on the first tap, click or key, pauses in a background tab, and M toggles it.
+  `?music=0` turns it off. To remove it: delete the `music/` folder and the "Music" block in `index.html`.
 - `og.png` is the share image and the fallback when WebGL is unavailable (re-capture it if the look changes).
 - The icons are the page's own settled mark on a transparent background: render a copy of `index.html` with the star
   count set to 0 at `?t=15` in a square viewport of 1.59 x the icon size, then `python -I tools/icon_key.py <render>
