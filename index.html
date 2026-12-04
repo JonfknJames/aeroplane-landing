@@ -81,12 +81,16 @@
   // The fly-in stays at ?intro=fly and the fade-in at ?intro=fade.
   const FLY_IN = params.get('intro') === 'fly', GLOWUP = !FADE && !FLY_IN;
   const WS = 0.5, WD = 4.0;
+  const PHONE_BS = 1.2, PHONE_BW = 1.5;             // phone glow: x1.2 desktop's size in points, x1.5 strength
   const W0 = 0.5;                                    // the starting copy's strength ("start it dimmer", Jon 2026-12-04; was 1)
   // measured like FADE_LUT (from the half-strength start a straight cross-fade front-loads: 0.33/s, then 0.18/s): one
   // steady rate
   const GLOW_LUT = [[0, 0], [0.1, 0.075], [0.2, 0.151], [0.3, 0.232], [0.4, 0.317], [0.5, 0.407], [0.6, 0.505],
     [0.7, 0.611], [0.8, 0.73], [0.9, 0.862], [1, 1]];
-  const glowRamp = (u) => lut(GLOW_LUT, u);
+  // portrait screens have the stronger phone glow, so their own table (measured at 390x844 @3x the same way)
+  const GLOW_LUT_PHONE = [[0, 0], [0.1, 0.083], [0.2, 0.169], [0.3, 0.26], [0.4, 0.355], [0.5, 0.456], [0.6, 0.56],
+    [0.7, 0.666], [0.8, 0.776], [0.9, 0.889], [1, 1]];
+  const glowRamp = (u) => lut(H > W ? GLOW_LUT_PHONE : GLOW_LUT, u);
   function lut(table, u) {
     for (let i = 1; i < table.length; i++) {
       const [b1, f1] = table[i];
@@ -116,7 +120,7 @@
   const FRONT = [[MARK[0][0], 1.0]];
 
   // ---- sizes (set by layout): W x H canvas pixels, S = scale against the 1080-line originals, F = focal length
-  let W = 2, H = 2, CX = 1, CY = 1, S = 1, SM = 1, STW = 1.6, F = 1400, ZR = 1400, restW = 560, SZ = 42000, LW = 2.2;
+  let W = 2, H = 2, CX = 1, CY = 1, S = 1, SM = 1, BS = 1, BW = 1, STW = 1.6, F = 1400, ZR = 1400, restW = 560, SZ = 42000, LW = 2.2;
   let stars = [];
   const view = document.getElementById('stage');
   const mk = () => document.createElement('canvas');
@@ -383,7 +387,7 @@
     levels.forEach((L, i) => {
       pass(prog.copy, L.down.fb, L.down.w, L.down.h, () => bind(prog.copy, 's', 0, src));
       src = L.down.t;
-      const sigma = BLOOM[i][0] * SM / L.f;
+      const sigma = BLOOM[i][0] * BS / L.f;
       for (const [from, to, dx, dy] of [[L.down, L.tmp, 1, 0], [L.tmp, L.out, 0, 1]]) {
         pass(prog.blur, to.fb, to.w, to.h, () => {
           bind(prog.blur, 's', 0, from.t);
@@ -395,7 +399,7 @@
     pass(prog.fin, null, W, H, () => {
       bind(prog.fin, 'g', 0, base);
       levels.forEach((L, i) => bind(prog.fin, 'b' + i, i + 1, L.out.t));
-      gl.uniform3f(gl.getUniformLocation(prog.fin, 'k'), BLOOM[0][1], BLOOM[1][1], BLOOM[2][1]);
+      gl.uniform3f(gl.getUniformLocation(prog.fin, 'k'), BLOOM[0][1] * BW, BLOOM[1][1] * BW, BLOOM[2][1] * BW);
     });
   }
 
@@ -438,7 +442,7 @@
     const src = gctx.getImageData(0, 0, W, H).data, g = new Float32Array(W * H);
     for (let i = 0; i < g.length; i++) g[i] = src[4 * i] / 255;
     let L = { a: g, w: W, h: H };
-    const blurred = BLOOM.map(([r], i) => { L = halve(L.a, L.w, L.h); return gauss(L, Math.max(0.5, r * SM / (2 << i))); });
+    const blurred = BLOOM.map(([r], i) => { L = halve(L.a, L.w, L.h); return gauss(L, Math.max(0.5, r * BS / (2 << i))); });
     const lut = new Uint8ClampedArray(768);
     for (let v8 = 0; v8 < 256; v8++) {
       const v = v8 / 255; let j = 0;
@@ -451,7 +455,7 @@
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const u = (x + 0.5) / W, v = (y + 0.5) / H;
       let s = g[y * W + x];
-      for (let i = 0; i < 3; i++) s += BLOOM[i][1] * sample(blurred[i], u, v);
+      for (let i = 0; i < 3; i++) s += BLOOM[i][1] * BW * sample(blurred[i], u, v);
       const dd = (BAYER[((H - 1 - y) & 3) * 4 + (x & 3)] + 0.5) / 16 - 0.5;
       const v8 = clamp(Math.floor(clamp(s, 0, 1) * 255 + 2 * dd + 0.5), 0, 255), p = 4 * (y * W + x);
       d[p] = lut[v8 * 3]; d[p + 1] = lut[v8 * 3 + 1]; d[p + 2] = lut[v8 * 3 + 2]; d[p + 3] = 255;
@@ -471,6 +475,11 @@
     // that is S exactly; on a portrait phone the mark is 0.72 x the width, about 1.64 x larger against S, and sizing
     // its lines and bloom by S drew them ~61% as thick as desktop (Jon, 2026-12-04: "mobile doesn't look the same").
     SM = H <= W ? S : restW / (0.44 * 1080); LW = 2.2 * Math.max(SM, 0.65);
+    // the glow on phones, made bigger and stronger on purpose (Jon, 2026-12-04, twice: "on mobile, the glow isn't as
+    // dramatic", "Still weaker"): its radii keep desktop's size in screen points (a 1440x900 desktop's S per point),
+    // not the mark's, and its layers weigh PHONE_BW. Landscape screens keep BS = S, BW = 1, byte-identical.
+    BS = SM; BW = 1;
+    if (H > W) { BS = Math.max(SM, (900 / 1080) * sc * PHONE_BS); BW = PHONE_BW; }
     // stars: on a portrait phone S follows the 390-point short side, which drew them ~0.6 points wide against 1.33 on
     // a 1440x900 desktop ("the stars are less legible", Jon 2026-12-04); there they get desktop's on-screen width
     STW = 1.6 * Math.max(S, 0.75); if (H > W) STW = Math.max(STW, (1.6 * 900 / 1080) * sc);

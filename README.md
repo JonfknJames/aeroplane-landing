@@ -12,6 +12,8 @@ there from the first frame with a dim glow (one copy of its outline at half stre
 - The glow-up and the fade are drawn as still layers (drawn once) mixed on the GPU in half float: changing the mark's
   strength in the 8-bit canvas moved in visible 1/255 steps. Measured tables (`GLOW_LUT`, `FADE_LUT`) keep each one's
   pace even.
+- Phones (any portrait screen) get a stronger glow on purpose: 1.2x desktop's halo size in screen points and 1.5x
+  its strength (`PHONE_BS`, `PHONE_BW`), with their own pace table (`GLOW_LUT_PHONE`). Landscape screens are untouched.
 - `og.png` is the share image and the fallback when WebGL is unavailable (re-capture it if the look changes).
 - The icons are the page's own settled mark on a transparent background: render a copy of `index.html` with the star
   count set to 0 at `?t=15` in a square viewport of 1.59 x the icon size, then `python -I tools/icon_key.py <render>
