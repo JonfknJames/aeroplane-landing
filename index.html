@@ -88,7 +88,8 @@
     const left = Math.pow(1 - u, 2.2);                 // share of the rise still to go: fast off the edge, brakes late
     // starts with its top just under the bottom edge, rises face-on as a solid wire (perspective shows its underside),
     // and flattens to the line art over the last 0.4 s (takeover: the logo's true shape)
-    return { yaw: 0, pitch: 0, roll: 0, dk: 1 - smooth((t - (T1 - 0.4)) / 0.4),
+    // (extrusion at 0.35 of its depth while rising: Jon, 2026-12-03, the rising logos "less thick")
+    return { yaw: 0, pitch: 0, roll: 0, dk: 0.35 * (1 - smooth((t - (T1 - 0.4)) / 0.4)),
              sx: 0, sy: (H * 0.5 + restW * 0.6) * left, z: ZR, on: t >= T0 };
   }
 
@@ -127,12 +128,14 @@
   // held on 12 fps steps "stutters too much ... the layers need to be more separated". A time lag bunches the copies
   // wherever the mark slows, so the spacing is now in screen space and the motion is smooth.
   // Then three copies, the gap widened, and the lead's motion smear dropped (its close-packed taps read as more layers).
-  const LAYERS = 3, GAP = 0.4, TOP = 0.55, FALL = 0.6;
+  // Then (Jon: "more vague / less thick ... more spaced out"; the finished frame "is perfect"): hairline copies,
+  // dimmer, half again the gap. None of this touches the settled frame.
+  const LAYERS = 3, GAP = 0.6, TOP = 0.42, FALL = 0.6;
   function echoes(t) {
     const fade = 1 - smooth((t - T1) / 0.4);
     if (fade <= 0 || t < T0) return;
     const mp = markPose(t), close = 1 - smooth((t - (T1 - 0.8)) / 0.9);   // gap held, then shut by T1 + 0.1
-    gctx.lineWidth = 2.4 * Math.max(S, 0.7);
+    gctx.lineWidth = 1.4 * Math.max(S, 0.7);
     for (let j = 1; j <= LAYERS; j++) {
       const sy = mp.sy + j * GAP * restW * close;
       strokeModel(FRONT, { yaw: 0, pitch: 0, roll: 0, dk: 0, sx: mp.sx, sy, z: mp.z }, fade * TOP * Math.pow(FALL, j - 1));
@@ -203,11 +206,14 @@
       gctx.strokeStyle = 'rgba(255,255,255,' + g.toFixed(3) + ')';
       gctx.beginPath(); gctx.moveTo(bx, by); gctx.lineTo(ax + 0.01, ay); gctx.stroke();
     }
-    gctx.lineWidth = LW;
     // v19's trail taps, all drawn at the CURRENT pose: no motion smear while the mark rises (the echo stack is its
     // trail now, Jon 2026-12-03), and the settled mark keeps exactly v19's summed brightness.
-    const mp = markPose(t);
-    if (mp.on) for (const [, w] of TAPS) strokeModel(MARK, mp, w * I);
+    // While rising the mark is faint and fine-lined ("more vague / less thick"), firming to full over the last 0.5 s,
+    // so from T1 on every value is exactly what it was.
+    const mp = markPose(t), firm = smooth((t - (T1 - 0.5)) / 0.5);
+    gctx.lineWidth = LW * (0.55 + 0.45 * firm);
+    if (mp.on) for (const [, w] of TAPS) strokeModel(MARK, mp, w * I * (0.28 + 0.72 * firm));
+    gctx.lineWidth = LW;
     echoes(t);
     glisten(t);
   }
