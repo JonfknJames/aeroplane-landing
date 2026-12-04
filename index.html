@@ -77,13 +77,15 @@
   const fadeRamp = (u) => lut(FADE_LUT, u);
   // The DEFAULT entrance (Jon, 2026-12-04: "no intro animation. The logo is there, and it just goes from regular glow
   // to the current glow, and that's it. And that's the default."): stars and mark are there from the first frame, the
-  // mark as one regular copy of its outline, which cross-fades over WD s into the settled nine-copy glow and holds.
+  // mark as one copy of its outline at strength W0, which cross-fades over WD s into the settled nine-copy glow and holds.
   // The fly-in stays at ?intro=fly and the fade-in at ?intro=fade.
   const FLY_IN = params.get('intro') === 'fly', GLOWUP = !FADE && !FLY_IN;
   const WS = 0.5, WD = 4.0;
-  // measured like FADE_LUT (a straight cross-fade brightened 0.4/s at first and 0.28/s at the end): one steady rate
-  const GLOW_LUT = [[0, 0], [0.1, 0.083], [0.2, 0.169], [0.3, 0.257], [0.4, 0.348], [0.5, 0.443], [0.6, 0.544],
-    [0.7, 0.65], [0.8, 0.762], [0.9, 0.879], [1, 1]];
+  const W0 = 0.5;                                    // the starting copy's strength ("start it dimmer", Jon 2026-12-04; was 1)
+  // measured like FADE_LUT (from the half-strength start a straight cross-fade front-loads: 0.33/s, then 0.18/s): one
+  // steady rate
+  const GLOW_LUT = [[0, 0], [0.1, 0.075], [0.2, 0.151], [0.3, 0.232], [0.4, 0.317], [0.5, 0.407], [0.6, 0.505],
+    [0.7, 0.611], [0.8, 0.73], [0.9, 0.862], [1, 1]];
   const glowRamp = (u) => lut(GLOW_LUT, u);
   function lut(table, u) {
     for (let i = 1; i < table.length; i++) {
@@ -285,7 +287,7 @@
     fadeGain = ramp(u); regGain = fromRegular ? 1 - fadeGain : 0;
     if (markDirty) {                                  // after a resize: redraw both layers once
       layerOf(glctx, TAPS);
-      if (fromRegular) layerOf(rgctx, TAPS.slice(0, 1));
+      if (fromRegular) layerOf(rgctx, [[0, W0]]);
       markDirty = false; markStale = true;
     }
   }

@@ -1,7 +1,7 @@
 # aeroplane.vision
 
 The Aeroplane Vision landing page: the glowing Aeroplane mark over a calm starfield. There is no intro: the mark is
-there from the first frame with a regular glow (one copy of its outline) that builds over 4 s into its full glow
+there from the first frame with a dim glow (one copy of its outline at half strength) that builds over 4 s into its full glow
 (the nine stacked copies), and it holds. One static page (`index.html`), no build step, served by GitHub Pages.
 
 - `?t=<seconds>` freezes the animation at that moment (for stills); `?reduce=1` shows the reduced-motion still.
