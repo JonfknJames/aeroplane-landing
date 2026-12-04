@@ -18,11 +18,13 @@ there from the first frame with a dim glow (one copy of its outline at half stre
   0.25 s ramp, and letting go brings it back over 0.6 s (`PRESS_GAIN`, `PRESS_UP`, `PRESS_DOWN`). Off with reduced
   motion; `?press=0..1` holds a level for stills.
 - Music (temporary): `music/voidfare-drumless-loop30-stereo.ogg` (M4A where OGG Vorbis can't play), a 30-bar loop
-  whose end crossfades into its start. It plays through Web Audio as one looping buffer (no gap at the join) at gain
-  0.25 (`MUSIC_GAIN`), starting on page load with a 0.4 s fade. Where the browser blocks sound until the visitor
-  interacts, it starts on the first touch, click or key instead (the browser's rule; a page can't override it). It
-  pauses in a background tab, M toggles it, `?music=0` turns it off. To remove it: delete the `music/` folder and the
-  "Music" block in `index.html`.
+  whose end crossfades into its start, played through Web Audio as one looping buffer (no gap at the join) at gain
+  0.33 (`MUSIC_GAIN`). The player is a small script in `<head>`, so it starts before the graphics are set up. It
+  starts on `music/...-head.ogg` (the loop's first 6 bars, the same samples, 371 KB), then the full loop downloads
+  and takes over mid-head at the same sample, crossfaded over 40 ms (100 ms for M4A). Where the browser blocks
+  sound until the visitor interacts, the first touch, click or key starts it (the browser's rule). It pauses in a
+  background tab, M toggles it, `?music=0` turns it off. To remove it: delete `music/` and the music `<script>` in
+  `<head>`, and the `music` getter in `window.__aeroplane`.
 - `og.png` is the share image and the fallback when WebGL is unavailable (re-capture it if the look changes).
 - The icons are the page's own settled mark on a transparent background: render a copy of `index.html` with the star
   count set to 0 at `?t=15` in a square viewport of 1.59 x the icon size, then `python -I tools/icon_key.py <render>
