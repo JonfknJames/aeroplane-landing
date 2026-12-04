@@ -82,6 +82,11 @@
   const FLY_IN = params.get('intro') === 'fly', GLOWUP = !FADE && !FLY_IN;
   const WS = 0.5, WD = 4.0;
   const PHONE_BS = 1.2, PHONE_BW = 1.5;             // phone glow: x1.2 desktop's size in points, x1.5 strength
+  // touch-to-glow (Jon, 2026-12-04: "touching the screen or attempting to scroll on mobile makes the logo glow visibly
+  // brighter, and when they let go, it goes back"): while a finger is down the bloom weights rise by PRESS_GAIN, on a
+  // steady ramp up over PRESS_UP s and back down over PRESS_DOWN s. Touch only; off under reduced motion; ?press=0..1
+  // holds a level for stills. At press 0 the frame is unchanged.
+  const PRESS_GAIN = 1.0, PRESS_UP = 0.25, PRESS_DOWN = 0.6;
   const W0 = 0.5;                                    // the starting copy's strength ("start it dimmer", Jon 2026-12-04; was 1)
   // measured like FADE_LUT (from the half-strength start a straight cross-fade front-loads: 0.33/s, then 0.18/s): one
   // steady rate
@@ -100,6 +105,8 @@
   }
   const HOLD = FADE ? FS + FD + 0.2 : GLOWUP ? WS + WD + 0.2 : GS + GD + 0.2;   // then only the slow star drift
   const FIX = params.has('t') ? Math.max(0, parseFloat(params.get('t')) || 0) : null;   // freeze at t (stills)
+  const PRESS_FIX = params.has('press') ? clamp(parseFloat(params.get('press')) || 0, 0, 1) : null;
+  let press = PRESS_FIX === null ? 0 : PRESS_FIX, touching = false;   // the touch-to-glow level, 0..1
   // seek contract (frontend-design.md; motion-seek-shot.js): ?reduce=1 forces the reduced path
   const RMQ = matchMedia('(prefers-reduced-motion: reduce)');
   const RM = { get matches() { return RMQ.matches || params.get('reduce') === '1'; } };
@@ -399,7 +406,8 @@
     pass(prog.fin, null, W, H, () => {
       bind(prog.fin, 'g', 0, base);
       levels.forEach((L, i) => bind(prog.fin, 'b' + i, i + 1, L.out.t));
-      gl.uniform3f(gl.getUniformLocation(prog.fin, 'k'), BLOOM[0][1] * BW, BLOOM[1][1] * BW, BLOOM[2][1] * BW);
+      const kb = BW * (1 + PRESS_GAIN * press);
+      gl.uniform3f(gl.getUniformLocation(prog.fin, 'k'), BLOOM[0][1] * kb, BLOOM[1][1] * kb, BLOOM[2][1] * kb);
     });
   }
 
@@ -498,6 +506,7 @@
   function frame(now) {
     const dt = last === null ? 0 : Math.min((now - last) / 1000, 0.05); last = now;
     t += dt;
+    if (PRESS_FIX === null) press = touching ? Math.min(1, press + dt / PRESS_UP) : Math.max(0, press - dt / PRESS_DOWN);
     const e = Math.min(1, dt * 2.5);                  // eased parallax, a slow camera
     camX += (ptrX * 0.1 * W - camX) * e; camY += (ptrY * 0.1 * H - camY) * e;
     render();
@@ -512,6 +521,8 @@
     if (!running) { running = true; requestAnimationFrame(frame); }
   }
   addEventListener('pointermove', (ev) => { ptrX = ev.clientX / innerWidth - 0.5; ptrY = ev.clientY / innerHeight - 0.5; }, { passive: true });
+  const onTouch = (ev) => { touching = !RM.matches && ev.touches.length > 0; };
+  for (const type of ['touchstart', 'touchend', 'touchcancel']) addEventListener(type, onTouch, { passive: true });
   addEventListener('resize', () => { layout(); if (!running) render(); });
   view.addEventListener('webglcontextlost', (ev) => { ev.preventDefault(); });
   view.addEventListener('webglcontextrestored', () => { initGL(); sizeGL(); if (!running) render(); });
@@ -537,7 +548,7 @@
       '\n' + navigator.userAgent;
     document.body.appendChild(el);
   }
-  window.__aeroplane = { markPose, HOLD, T1, render: (tt) => { t = tt; render(); } };
+  window.__aeroplane = { markPose, HOLD, T1, render: (tt) => { t = tt; render(); }, get press() { return press; } };
   window.__motionDuration = HOLD;
   window.__ready = true;
 })();
