@@ -22,14 +22,15 @@
 </head>
 <body>
 <h1 class="sr">Aeroplane Vision</h1>
-<canvas id="stage" role="img" aria-label="The Aeroplane mark, a glowing wireframe triangle, flies out of a starfield, pulses as it lands and settles in the centre"></canvas>
+<canvas id="stage" role="img" aria-label="The Aeroplane mark, a glowing wireframe triangle, rises into place over a starfield as a stack of coloured outlines, then a shimmer crosses it"></canvas>
 <script>
 // Aeroplane Vision landing page (2026-12-03). A live port of the approved Scanimate pieces:
-//  - the deep-space wireframe fly-in, version 19 (out/scanimate-aeroplane-fly/index.v19.src.html): starfield, the mark's
-//    rush and spin, trail taps, wire palette and three-layer bloom, colour last;
-//  - the lens takeover (out/aeroplane-lens-takeover/comp/index-tornado.html): the '70s layered pulse (mid-flight and on
-//    the landing only), the flatten to the true line art over the last 0.4 s, the glisten and the apex glint, then a
-//    still hold (Jon, 2026-12-02: after the pulse, shimmer and twinkle "there's no need for additional effects").
+//  - the deep-space wireframe fly-in, version 19 (out/scanimate-aeroplane-fly/index.v19.src.html): starfield (now only
+//    its calm drift, the warp removed), trail taps, wire palette and three-layer bloom, colour last;
+//  - the lens takeover (out/aeroplane-lens-takeover/comp/index-tornado.html): the '70s layered pulse's echo stack (here
+//    the entrance: the mark rises from below with the stack under it), the flatten to the true line art over the last
+//    0.4 s, the glisten and the apex glint, then a still hold (Jon, 2026-12-02: after the pulse, shimmer and twinkle
+//    "there's no need for additional effects").
 // Jon, 2026-12-03: "mark only"; "the logo could pulse in to place with that effect".
 // Every frame is a pure function of t (trails are recomputed taps, the starfield an integral of its speed). Lines are
 // drawn into a grey buffer on a 2D canvas exactly as v19 drew them; bloom, dither and the colour map run on the GPU.
@@ -40,17 +41,15 @@
   const MARK_W = 560.8, TAU = Math.PI * 2;
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
   const smooth = (u) => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
-  const outQuart = (u) => 1 - Math.pow(1 - clamp(u, 0, 1), 4);
   function rng(seed) { return function () { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
-  // ---- timing (s). v19's flight (0.8 -> 9.6 s) was timed to music; with no music it is compressed to 0.5 -> 6.2 s.
-  // One pulse, on the landing (Jon, 2026-12-03: "Not a fan of the double pulse when the logo lands"; the takeover's
-  // mid-flight pulse sat only one beat before it on this shorter flight). The glisten follows one beat (0.81 s) later.
-  const T0 = 0.5, T1 = 6.2, BEAT = 0.81;
-  const PULSES = [T1];
-  const GS = T1 + BEAT, GD = 0.95;
+  // ---- timing (s). Jon, 2026-12-03: "get rid of the space warp intro ... the multicoloured layer pulse from below
+  // upwards into place, and then do the shimmer". The mark rises from below the frame T0 -> T1 with its echo stack
+  // closing up under it; the glisten follows 0.6 s after it plants. No other pulse (he disliked the double one).
+  const T0 = 0.6, T1 = 2.0;
+  const GS = T1 + 0.6, GD = 0.95;
   const HOLD = GS + GD + 0.2;                       // from here on nothing but the slow star drift
-  const speed = (t) => 0.025 + 0.6 * smooth((t - 0.8) / 1.4) * (1 - smooth((t - 4.4) / 2.4));
+  const DRIFT = 0.025;                              // the starfield's calm drift (v19's cruise speed), no warp
 
   const params = new URLSearchParams(location.search);
   const FIX = params.has('t') ? Math.max(0, parseFloat(params.get('t')) || 0) : null;   // freeze at t (stills)
@@ -81,25 +80,16 @@
   const grey = mk(), gctx = grey.getContext('2d');
   const glc = mk(), glctx = glc.getContext('2d');
 
-  // the starfield's travel, integrated from its speed: a pure function of t
-  const STEP = 1 / 240, CUM = [0];
-  for (let i = 1; i * STEP <= HOLD + STEP; i++) CUM.push(CUM[i - 1] + speed((i - 0.5) * STEP) * STEP);
-  function travel(t) {
-    if (t <= 0) return speed(0) * t;
-    const f = t / STEP, i = Math.floor(f);
-    if (i + 1 < CUM.length) return CUM[i] + (CUM[i + 1] - CUM[i]) * (f - i);
-    const end = (CUM.length - 1) * STEP;
-    return CUM[CUM.length - 1] + speed(end) * (t - end);
-  }
+  // the starfield's travel at a constant drift: a pure function of t
+  const travel = (t) => DRIFT * t;
 
   function markPose(t) {
     const u = clamp((t - T0) / (T1 - T0), 0, 1);
-    const near = outQuart(u);                          // distance: covers most of the gap early, brakes late
-    const spin = Math.pow(1 - u, 2.2);                 // still turning while it is big, slowing to rest
-    const drift = Math.pow(1 - smooth(u), 2);
-    // rests FRONT-FACING and flattens to the line art over the last 0.4 s (takeover: the logo's true shape)
-    return { yaw: TAU * 1.5 * spin, pitch: 0.5 * spin, roll: -0.3 * spin, dk: 1 - smooth((t - (T1 - 0.4)) / 0.4),
-             sx: -420 * S * drift, sy: -160 * S * drift, z: ZR + (ZR * 70 - ZR) * (1 - near), on: t >= T0 - 0.05 };
+    const left = Math.pow(1 - u, 2.2);                 // share of the rise still to go: fast off the edge, brakes late
+    // starts with its top just under the bottom edge, rises face-on as a solid wire (perspective shows its underside),
+    // and flattens to the line art over the last 0.4 s (takeover: the logo's true shape)
+    return { yaw: 0, pitch: 0, roll: 0, dk: 1 - smooth((t - (T1 - 0.4)) / 0.4),
+             sx: 0, sy: (H * 0.5 + restW * 0.6) * left, z: ZR, on: t >= T0 };
   }
 
   const buf = [0, 0, 0, 0];
@@ -129,23 +119,20 @@
     }
   }
 
-  // '70s layered pulse (takeover): an echo stack of flat outline copies leaves the mark and spreads out, the inner copy
-  // brightest, so the colour map runs it white to violet to deep blue. A pulse stays where it was sent.
-  const PL = 1.0, LAYERS = 6, LAG = 0.05, SPREAD_K = 0.35, FALL = 0.78;
-  function pulses(t) {
-    gctx.lineWidth = 3.0 * Math.max(S, 0.7);
-    for (const pt of PULSES) {
-      const a0 = t - pt;
-      if (a0 < 0 || a0 > PL + LAG * LAYERS) continue;
-      const mp = markPose(pt), qw = F * MARK_W / mp.z, reach = 260 * S + SPREAD_K * qw;
-      for (let j = 0; j < LAYERS; j++) {
-        const a = a0 - j * LAG;
-        if (a < 0 || a > PL) continue;
-        const u = a / PL;
-        const env = Math.min(1, a / 0.04) * Math.pow(1 - u, 1.4);
-        const w = qw + reach * (1 - (1 - u) * (1 - u));
-        strokeModel(FRONT, { yaw: 0, pitch: 0, roll: 0, sx: mp.sx, sy: mp.sy, z: F * MARK_W / w }, env * Math.pow(FALL, j));
-      }
+  // '70s layered pulse (takeover's echo stack), turned into the entrance: flat outline copies follow the rising mark,
+  // each where the mark was j * LAG ago, so they stack below it and close up as it brakes into place. Each copy is
+  // dimmer than the one above, so the colour map runs the stack white, lavender, violet, deep blue. Gone 0.5 s after.
+  // (first cut 0.07 s / 0.85 / 0.78 summed to white where the copies overlapped: spaced and dimmed so each keeps a colour)
+  const LAYERS = 6, LAG = 0.1, TOP = 0.55, FALL = 0.7;
+  function echoes(t) {
+    const fade = 1 - smooth((t - T1) / 0.5);
+    if (fade <= 0 || t < T0) return;
+    gctx.lineWidth = 2.4 * Math.max(S, 0.7);
+    for (let j = 1; j <= LAYERS; j++) {
+      const tt = t - j * LAG;
+      if (tt < T0) break;
+      const mp = markPose(tt);
+      strokeModel(FRONT, { yaw: 0, pitch: 0, roll: 0, dk: 0, sx: mp.sx, sy: mp.sy, z: mp.z }, fade * TOP * Math.pow(FALL, j - 1));
     }
     gctx.lineWidth = LW;
   }
@@ -218,7 +205,7 @@
       const tt = t - k * DT, mp = markPose(tt);
       if (mp.on) strokeModel(MARK, mp, w * I);
     }
-    pulses(t);
+    echoes(t);
     glisten(t);
   }
 
