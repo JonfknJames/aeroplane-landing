@@ -25,7 +25,7 @@
 </head>
 <body>
 <h1 class="sr">Aeroplane Vision</h1>
-<canvas id="stage" role="img" aria-label="The Aeroplane mark, a glowing wireframe triangle, rises into place over a starfield as a stack of coloured outlines, then a shimmer crosses it"></canvas>
+<canvas id="stage" role="img" aria-label="Glowing outlines of the Aeroplane mark fly in from behind the viewer and stack into place over a starfield, the mark itself last, then a shimmer crosses it and its corners twinkle"></canvas>
 <script>
 // Aeroplane Vision landing page (2026-12-03). A live port of the approved Scanimate pieces:
 //  - the deep-space wireframe fly-in, version 19 (out/scanimate-aeroplane-fly/index.v19.src.html): starfield (now only
@@ -46,17 +46,17 @@
   const smooth = (u) => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
   function rng(seed) { return function () { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
-  // ---- timing (s). Jon, 2026-12-03: "get rid of the space warp intro ... the multicoloured layer pulse from below
-  // upwards into place, and then do the shimmer"; then "I don't like how the animation changes pace, there should be
-  // more layers, more spaced out for a longer lasting animation. Research vintage scanimate examples".
-  // From the reels (study receipt kept off this public repo, workspace out/aeroplane-landing-refs/): moves came off RAMP generators, so one steady speed and a hard stop;
-  // echo copies sit at EQUAL steps (cic-1417, motion-cic-echo-build), many of them, each its own colour band.
-  // So the mark rises at one speed T0 -> T1 and stops dead; LAYERS copies follow on the same ramp, LAG s apart (equal
-  // spacing, since the speed never changes), and each keeps rising into the mark after it has stopped, landing one
-  // after another. The glisten follows the last arrival. No other pulse (he disliked the double one).
-  const T0 = 0.5, T1 = 2.1, LAYERS = 6, LAG = 0.65;
-  const TLAST = T1 + LAYERS * LAG;                  // the last copy lands
-  const GS = TLAST + 0.4, GD = 0.95;
+  // ---- timing (s). Jon, 2026-12-03, after seven rounds of rising echo stacks ("The animation is horrible"): "layers
+  // fly in from behind the camera into place, and then do a dramatic shimmer with the twinkles".
+  // NL flat outline layers, then the mark itself, fly out of the camera one after another (LAG apart): each starts Z0
+  // times its resting size, passing over the viewer, and shrinks into place in FLY s. The zoom is exponential, i.e. the
+  // same shrink ratio every frame, so its pace never changes (Jon: "I don't like how the animation changes pace"), and
+  // it stops dead, as the period ramp generators did (reels: workspace out/aeroplane-landing-refs/). Layers run dim
+  // blue to bright, the white mark lands last, each layer glows briefly where it lands and fades. Then the shimmer.
+  const T0 = 0.3, NL = 6, LAG = 0.24, FLY = 1.5, Z0 = 8;   // Z0 14 left the first 0.6 s nearly empty
+  const TM = T0 + NL * LAG;                         // the mark's own launch
+  const T1 = TM + FLY;                              // the mark lands
+  const GS = T1 + 0.35, GD = 1.3;                   // a slower, bolder glisten ("dramatic shimmer")
   const HOLD = GS + GD + 0.2;                       // from here on nothing but the slow star drift
   const DRIFT = 0.025;                              // the starfield's calm drift (v19's cruise speed), no warp
 
@@ -92,14 +92,12 @@
   // the starfield's travel at a constant drift: a pure function of t
   const travel = (t) => DRIFT * t;
 
-  // the ramp: screen px still to travel at time t, falling at one speed from the start (top of the mark just under the
-  // bottom edge) to 0, then held at 0. Linear on purpose: a ramp generator, no ease.
-  const rise = (t) => (H * 0.5 + restW * 0.6) * (1 - clamp((t - T0) / (T1 - T0), 0, 1));
+  // a layer launched at t0: its size relative to rest, Z0 at launch falling at one RATIO per second to exactly 1
+  const scaleAt = (t0, t) => Math.exp(Math.log(Z0) * (1 - clamp((t - t0) / FLY, 0, 1)));
+  const flyPose = (t0, t) => ({ yaw: 0, pitch: 0, roll: 0, dk: 0, sx: 0, sy: 0, z: ZR / scaleAt(t0, t) });
   function markPose(t) {
-    // rises face-on as a thin solid wire (perspective shows its underside) and flattens to the line art over the last
-    // 0.4 s (takeover: the logo's true shape); extrusion at 0.35 of its depth ("less thick", Jon 2026-12-03)
-    return { yaw: 0, pitch: 0, roll: 0, dk: 0.35 * (1 - smooth((t - (T1 - 0.4)) / 0.4)),
-             sx: 0, sy: rise(t), z: ZR, on: t >= T0 };
+    // face-on and flat (dk 0): it lands as the true line art (takeover lesson), the settled frame Jon calls "perfect"
+    const p = flyPose(TM, t); p.on = t >= TM; return p;
   }
 
   const buf = [0, 0, 0, 0];
@@ -129,33 +127,29 @@
     }
   }
 
-  // '70s layered pulse (takeover's echo stack), turned into the entrance: hairline outline copies on the mark's own
-  // ramp, copy j started j * LAG later, so they rise in an evenly spaced column under it and, after the mark stops,
-  // keep coming up and land in it one by one, each fading out over its last stretch so the settled mark is untouched.
-  // Each copy is dimmer than the one before, so the colour map runs them lavender, violet, blue, deep blue.
-  // History (Jon, 2026-12-03): 6 copies 0.07-0.1 s apart read "too smooth and modern"; 4 held on 12 fps steps "stutters
-  // too much"; 3 at a fixed gap that shut like an accordion, then "more vague / less thick ... more spaced out"; then
-  // "changes pace ... more layers, more spaced out for a longer lasting animation": the eased rise bunched them.
-  const TOP = 0.42, FALL = 0.82;
-  function echoes(t) {
-    if (t < T0 || t > TLAST + 0.05) return;
-    const near = 0.3 * restW;                          // a copy fades out over its last 0.3 mark-widths
-    gctx.lineWidth = 1.4 * Math.max(S, 0.7);
-    for (let j = 1; j <= LAYERS; j++) {
-      const sy = rise(t - j * LAG);
-      if (sy <= 0) continue;                           // landed: it is part of the mark now
-      if (sy > H * 0.5 + restW * 0.6) continue;        // not up from under the edge yet
-      strokeModel(FRONT, { yaw: 0, pitch: 0, roll: 0, dk: 0, sx: 0, sy, z: ZR }, smooth(sy / near) * TOP * Math.pow(FALL, j - 1));
+  // the layers ahead of the mark: flat outlines, the first dimmest (deep blue in the colour map) rising to lavender, so
+  // the stack builds toward the white mark. A layer fades in over its first 0.2 s (no pop out of the camera), glows
+  // where it lands for a moment, and is gone 0.45 s after, so the settled mark is untouched.
+  // (Before this: seven rounds of echo copies rising from below, 2026-12-03, all dropped; see git history.)
+  function layers(t) {
+    if (t < T0 || t > T1 + 0.5) return;
+    gctx.lineWidth = 1.8 * Math.max(S, 0.7);
+    for (let j = 0; j < NL; j++) {
+      const t0 = T0 + j * LAG, land = t0 + FLY;
+      if (t < t0 || t > land + 0.45) continue;
+      const a = smooth((t - t0) / 0.2) * (1 - smooth((t - land) / 0.45));
+      strokeModel(FRONT, flyPose(t0, t), a * (0.16 + 0.44 * j / (NL - 1)));
     }
     gctx.lineWidth = LW;
   }
 
-  // v19's glisten on the settled mark: a "/" band sweeps left to right, the wires inside it redrawn wider so the bloom
-  // carries a travelling sheen, and a four-point glint flares on the apex as the band crosses it.
+  // v19's glisten on the settled mark, made bolder ("a dramatic shimmer with the twinkles", Jon 2026-12-03): a wider
+  // "/" band sweeps left to right more slowly, the wires inside it redrawn wider and at full strength so the bloom
+  // carries a travelling sheen, and a four-point twinkle flares on each of the three outer corners as the band crosses.
   const GANG = 0.38, NX = Math.cos(GANG), NY = Math.sin(GANG);
-  function glint(x, y, e) {
+  function glint(x, y, e, size) {
     if (e < 0.01) return;
-    const k = S;
+    const k = S * (size || 1);
     for (const [ax, ay, lw] of [[150, 0, 2.2], [0, 110, 2.2], [46, 46, 1.4], [46, -46, 1.4]]) {
       const x0 = x - ax * e * k, y0 = y - ay * e * k, x1 = x + ax * e * k, y1 = y + ay * e * k;
       const g = gctx.createLinearGradient(x0, y0, x1, y1);
@@ -171,24 +165,29 @@
   function glisten(t) {
     const u = (t - GS) / GD;
     if (u <= -0.05 || u >= 1.05) return;
-    const mp = markPose(t), band = 150 * S, half = restW * 0.6;
+    const mp = markPose(t), band = 200 * S, half = restW * 0.6;
     const s0 = (CX - half) * NX + (CY - half) * NY - band * 2, s1 = (CX + half) * NX + (CY + half) * NY + band * 2;
     const sc = s0 + (s1 - s0) * smooth(u);
     glctx.globalCompositeOperation = 'source-over'; glctx.clearRect(0, 0, W, H);
-    glctx.globalCompositeOperation = 'lighter'; glctx.lineCap = 'round'; glctx.lineWidth = 7 * S;
-    strokeModel(MARK, mp, 0.8, glctx);
+    glctx.globalCompositeOperation = 'lighter'; glctx.lineCap = 'round'; glctx.lineWidth = 10 * Math.max(S, 0.6);
+    strokeModel(MARK, mp, 1.0, glctx);
     glctx.globalCompositeOperation = 'destination-in';
     const cx = sc * NX, cy = sc * NY;
     const g = glctx.createLinearGradient(cx - NX * band, cy - NY * band, cx + NX * band, cy + NY * band);
     g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.5, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
     glctx.fillStyle = g; glctx.fillRect(0, 0, W, H);
     gctx.drawImage(glc, 0, 0);
-    let apex = null;
-    for (const s of MARK[0][0]) if (project(s, mp, buf)) {
-      if (!apex || buf[1] < apex[1]) apex = [buf[0], buf[1]];
-      if (buf[3] < apex[1]) apex = [buf[2], buf[3]];
+    // the three outer corners: the apex (highest), bottom-left (least x - y), bottom-right (most x + y)
+    let top = null, bl = null, br = null;
+    for (const s of MARK[0][0]) if (project(s, mp, buf)) for (const [x, y] of [[buf[0], buf[1]], [buf[2], buf[3]]]) {
+      if (!top || y < top[1]) top = [x, y];
+      if (!bl || x - y < bl[0] - bl[1]) bl = [x, y];
+      if (!br || x + y > br[0] + br[1]) br = [x, y];
     }
-    if (apex) { const d = (apex[0] * NX + apex[1] * NY - sc) / (70 * S); glint(apex[0], apex[1], Math.exp(-d * d)); }
+    for (const c of [top, bl, br]) if (c) {
+      const d = (c[0] * NX + c[1] * NY - sc) / (80 * S);
+      glint(c[0], c[1], Math.exp(-d * d), 1.35);
+    }
   }
 
   const TAPS = [[0, 1.0], [1, 0.42], [2, 0.3], [3, 0.22], [4, 0.16], [5, 0.12], [6, 0.09], [8, 0.06], [10, 0.04]];
@@ -213,15 +212,12 @@
       gctx.strokeStyle = 'rgba(255,255,255,' + g.toFixed(3) + ')';
       gctx.beginPath(); gctx.moveTo(bx, by); gctx.lineTo(ax + 0.01, ay); gctx.stroke();
     }
-    // v19's trail taps, all drawn at the CURRENT pose: no motion smear while the mark rises (the echo stack is its
-    // trail now, Jon 2026-12-03), and the settled mark keeps exactly v19's summed brightness.
-    // While rising the mark is faint and fine-lined ("more vague / less thick"), firming to full over the last 0.5 s,
-    // so from T1 on every value is exactly what it was.
-    const mp = markPose(t), firm = smooth((t - (T1 - 0.5)) / 0.5);
-    gctx.lineWidth = LW * (0.55 + 0.45 * firm);
-    if (mp.on) for (const [, w] of TAPS) strokeModel(MARK, mp, w * I * (0.28 + 0.72 * firm));
+    layers(t);
+    // the mark, last out of the camera: v19's trail taps, all drawn at the CURRENT pose (no motion smear), so the
+    // settled mark keeps exactly v19's summed brightness; it fades in over its first 0.2 s like the layers
+    const mp = markPose(t), a = smooth((t - TM) / 0.2);
     gctx.lineWidth = LW;
-    echoes(t);
+    if (mp.on) for (const [, w] of TAPS) strokeModel(MARK, mp, w * I * a);
     glisten(t);
   }
 
