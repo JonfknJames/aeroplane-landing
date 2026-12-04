@@ -25,7 +25,7 @@
 </head>
 <body>
 <h1 class="sr">Aeroplane Vision</h1>
-<canvas id="stage" role="img" aria-label="Glowing outlines of the Aeroplane mark fly in from behind the viewer and stack into place over a starfield, the mark itself last, then a slow shimmer crosses it and its tip twinkles"></canvas>
+<canvas id="stage" role="img" aria-label="The glowing outline of the Aeroplane mark over a starfield, its glow slowly building to full strength"></canvas>
 <script>
 // Aeroplane Vision landing page (2026-12-03). A live port of the approved Scanimate pieces:
 //  - the deep-space wireframe fly-in, version 19 (out/scanimate-aeroplane-fly/index.v19.src.html): starfield (now only
@@ -74,14 +74,25 @@
   const FADE_LUT = [[0, 0], [0.05, 0.063], [0.1, 0.128], [0.15, 0.168], [0.2, 0.204], [0.25, 0.248], [0.3, 0.297],
     [0.35, 0.332], [0.4, 0.362], [0.45, 0.394], [0.5, 0.432], [0.55, 0.484], [0.6, 0.526], [0.65, 0.563],
     [0.7, 0.603], [0.75, 0.656], [0.8, 0.713], [0.85, 0.766], [0.9, 0.831], [0.95, 0.914], [1, 1]];
-  function fadeRamp(u) {
-    for (let i = 1; i < FADE_LUT.length; i++) {
-      const [b1, f1] = FADE_LUT[i];
-      if (u <= b1) { const [b0, f0] = FADE_LUT[i - 1]; return f0 + (f1 - f0) * (u - b0) / (b1 - b0); }
+  const fadeRamp = (u) => lut(FADE_LUT, u);
+  // The DEFAULT entrance (Jon, 2026-12-04: "no intro animation. The logo is there, and it just goes from regular glow
+  // to the current glow, and that's it. And that's the default."): stars and mark are there from the first frame, the
+  // mark as one regular copy of its outline, which cross-fades over WD s into the settled nine-copy glow and holds.
+  // The fly-in stays at ?intro=fly and the fade-in at ?intro=fade.
+  const FLY_IN = params.get('intro') === 'fly', GLOWUP = !FADE && !FLY_IN;
+  const WS = 0.5, WD = 4.0;
+  // measured like FADE_LUT (a straight cross-fade brightened 0.4/s at first and 0.28/s at the end): one steady rate
+  const GLOW_LUT = [[0, 0], [0.1, 0.083], [0.2, 0.169], [0.3, 0.257], [0.4, 0.348], [0.5, 0.443], [0.6, 0.544],
+    [0.7, 0.65], [0.8, 0.762], [0.9, 0.879], [1, 1]];
+  const glowRamp = (u) => lut(GLOW_LUT, u);
+  function lut(table, u) {
+    for (let i = 1; i < table.length; i++) {
+      const [b1, f1] = table[i];
+      if (u <= b1) { const [b0, f0] = table[i - 1]; return f0 + (f1 - f0) * (u - b0) / (b1 - b0); }
     }
     return 1;
   }
-  const HOLD = FADE ? FS + FD + 0.2 : GS + GD + 0.2; // from here on nothing but the slow star drift
+  const HOLD = FADE ? FS + FD + 0.2 : GLOWUP ? WS + WD + 0.2 : GS + GD + 0.2;   // then only the slow star drift
   const FIX = params.has('t') ? Math.max(0, parseFloat(params.get('t')) || 0) : null;   // freeze at t (stills)
   // seek contract (frontend-design.md; motion-seek-shot.js): ?reduce=1 forces the reduced path
   const RMQ = matchMedia('(prefers-reduced-motion: reduce)');
@@ -109,6 +120,7 @@
   const mk = () => document.createElement('canvas');
   const grey = mk(), gctx = grey.getContext('2d');
   const glc = mk(), glctx = glc.getContext('2d');
+  const rgc = mk(), rgctx = rgc.getContext('2d');   // the glow-up's starting layer: the mark as one regular copy
 
   // the starfield's travel at a constant drift: a pure function of t
   const travel = (t) => DRIFT * t;
@@ -215,7 +227,7 @@
   function wrapZ(z) { return ((z % SZ) + SZ) % SZ + 40 * S; }
 
   function drawGrey(t) {
-    const I = smooth(t / 0.8);
+    const I = GLOWUP ? 1 : smooth(t / 0.8);          // the glow-up has no intro: the stars are there from frame one
     gctx.globalCompositeOperation = 'source-over'; gctx.globalAlpha = 1;
     gctx.fillStyle = '#000'; gctx.fillRect(0, 0, W, H);
     gctx.globalCompositeOperation = 'lighter'; gctx.lineCap = 'round';
@@ -232,6 +244,7 @@
       gctx.beginPath(); gctx.moveTo(bx, by); gctx.lineTo(ax + 0.01, ay); gctx.stroke();
     }
     if (FADE) { drawFade(t); return; }
+    if (GLOWUP) { drawGlowUp(t); return; }
     layers(t);
     // the mark, last out of the camera. It flies as ONE thin outline and, once landed, glows up over GLOW s into v19's
     // settled look: the nine trail taps drawn at the current pose, which give the settled mark its summed brightness.
@@ -254,23 +267,30 @@
   // So while it fades, the settled mark is drawn ONCE into its own layer (glc) at full strength, and the GPU adds
   // fadeGain x that layer to the stars in half float before the bloom: no steps at any speed. From u = 1 on, the mark
   // is drawn into the grey buffer exactly as the fly-in's settled frame draws it, so both entrances end on that frame.
-  let fadeGain = -1, markDirty = true, markStale = true;   // fadeGain < 0: the mark is in the grey buffer
-  function drawFade(t) {
-    const u = clamp((t - FS) / FD, 0, 1);
-    const mp = { yaw: 0, pitch: 0, roll: 0, dk: 0, sx: 0, sy: 0, z: ZR };
-    if (u >= 1 || !gl) {
-      fadeGain = -1; gctx.lineWidth = LW;
-      for (const [, w] of TAPS) strokeModel(MARK, mp, w * smooth(t / 0.8) * fadeRamp(u));
+  // The default glow-up uses the same two-layer path: the regular mark (one copy, rgc) cross-fades in half float to
+  // the settled mark (the nine stacked copies, glc), regGain = 1 - fadeGain.
+  let fadeGain = -1, regGain = 0, markDirty = true, markStale = true;   // fadeGain < 0: the mark is in the grey buffer
+  const restPose = () => ({ yaw: 0, pitch: 0, roll: 0, dk: 0, sx: 0, sy: 0, z: ZR });
+  function layerOf(ctx, taps) {
+    ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineWidth = LW;
+    for (const [, w] of taps) strokeModel(MARK, restPose(), w, ctx);
+  }
+  function drawStill(t, u, ramp, fromRegular) {
+    if (u >= 1 || !gl) {                              // done (or no GPU): the settled mark, drawn as it always is
+      fadeGain = -1; regGain = 0; gctx.lineWidth = LW;
+      for (const [, w] of TAPS) strokeModel(MARK, restPose(), w * smooth(t / 0.8) * ramp(u));
       return;
     }
-    fadeGain = fadeRamp(u);                           // its own ramp only (the stars' 0.8 s fade-in left a kink)
-    if (markDirty) {                                  // after a resize: redraw the settled mark into its layer
-      glctx.globalCompositeOperation = 'source-over'; glctx.fillStyle = '#000'; glctx.fillRect(0, 0, W, H);
-      glctx.globalCompositeOperation = 'lighter'; glctx.lineCap = 'round'; glctx.lineWidth = LW;
-      for (const [, w] of TAPS) strokeModel(MARK, mp, w, glctx);
+    fadeGain = ramp(u); regGain = fromRegular ? 1 - fadeGain : 0;
+    if (markDirty) {                                  // after a resize: redraw both layers once
+      layerOf(glctx, TAPS);
+      if (fromRegular) layerOf(rgctx, TAPS.slice(0, 1));
       markDirty = false; markStale = true;
     }
   }
+  const drawFade = (t) => drawStill(t, clamp((t - FS) / FD, 0, 1), fadeRamp, false);
+  const drawGlowUp = (t) => drawStill(t, clamp((t - WS) / WD, 0, 1), glowRamp, true);
 
   // ---- GPU post: three-layer bloom (v19: blur 6, 22, 80 px at 0.6, 0.45, 0.32), Bayer dither, the wire palette
   const STOPS = [[0.00, [6, 8, 30]], [0.10, [28, 30, 118]], [0.32, [88, 82, 204]], [0.56, [168, 160, 242]], [0.80, [226, 224, 255]], [1.00, [255, 255, 255]]];
@@ -282,8 +302,8 @@
     ' for (int i = 1; i < 64; i++) { if (i > n) break; float w = exp(-0.5 * float(i * i) / (sigma * sigma));\n' +
     '  acc += w * (texture(s, uv + dir * float(i)).r + texture(s, uv - dir * float(i)).r); ws += 2.0 * w; }\n' +
     ' o = vec4(acc / ws, 0.0, 0.0, 1.0); }';
-  const FS_COMB = '#version 300 es\nprecision highp float; uniform sampler2D g, m; uniform float k; in vec2 uv; out vec4 o;\n' +
-    'void main(){ o = vec4(min(texture(g, uv).r + k * texture(m, uv).r, 1.0), 0.0, 0.0, 1.0); }';
+  const FS_COMB = '#version 300 es\nprecision highp float; uniform sampler2D g, m, r; uniform float k, a; in vec2 uv; out vec4 o;\n' +
+    'void main(){ o = vec4(min(texture(g, uv).r + k * texture(m, uv).r + a * texture(r, uv).r, 1.0), 0.0, 0.0, 1.0); }';
   const FS_FINAL ='#version 300 es\nprecision highp float; uniform sampler2D g, b0, b1, b2; uniform vec3 k; in vec2 uv; out vec4 o;\n' +
     'const float A[6] = float[6](' + STOPS.map((s) => s[0].toFixed(2)).join(',') + ');\n' +
     'const vec3 C[6] = vec3[6](' + STOPS.map((s) => 'vec3(' + s[1].map((c) => (c / 255).toFixed(5)).join(',') + ')').join(',') + ');\n' +
@@ -295,7 +315,7 @@
     ' float u = clamp((v - A[j]) / (A[j + 1] - A[j]), 0.0, 1.0); u = u * u * (3.0 - 2.0 * u);\n' +
     ' o = vec4(mix(C[j], C[j + 1], u), 1.0); }';
 
-  let gl = null, prog = {}, greyTex = null, markTex = null, comb = null, levels = [], halfFloat = false;
+  let gl = null, prog = {}, greyTex = null, markTex = null, regTex = null, comb = null, levels = [], halfFloat = false;
   function compile(fs) {
     const p = gl.createProgram();
     for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) {
@@ -326,14 +346,14 @@
     const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    greyTex = tex(0, 0); markTex = tex(0, 0); markStale = true;
+    greyTex = tex(0, 0); markTex = tex(0, 0); regTex = tex(0, 0); markStale = true;
     return true;
   }
   function sizeGL() {
     for (const L of levels) for (const r of [L.down, L.tmp, L.out]) { gl.deleteTexture(r.t); gl.deleteFramebuffer(r.fb); }
     levels = [];
     if (comb) { gl.deleteTexture(comb.t); gl.deleteFramebuffer(comb.fb); comb = null; }
-    if (FADE) comb = target(W, H);                    // stars + gain x mark, full size, half float
+    if (FADE || GLOWUP) comb = target(W, H);          // stars + the mark layers, full size, half float
     for (let i = 0; i < 3; i++) {                     // 1/2, 1/4, 1/8 resolution, one per bloom layer
       const f = 2 << i, w = Math.max(1, Math.round(W / f)), h = Math.max(1, Math.round(H / f));
       levels.push({ f, down: target(w, h), tmp: target(w, h), out: target(w, h) });
@@ -349,10 +369,10 @@
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, grey);
     let src = greyTex;
     if (fadeGain >= 0 && comb) {
-      if (markStale) { gl.bindTexture(gl.TEXTURE_2D, markTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, glc); markStale = false; }
+      if (markStale) { gl.bindTexture(gl.TEXTURE_2D, markTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, glc); if (GLOWUP) { gl.bindTexture(gl.TEXTURE_2D, regTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, rgc); } markStale = false; }
       pass(prog.comb, comb.fb, W, H, () => {
-        bind(prog.comb, 'g', 0, greyTex); bind(prog.comb, 'm', 1, markTex);
-        gl.uniform1f(gl.getUniformLocation(prog.comb, 'k'), fadeGain);
+        bind(prog.comb, 'g', 0, greyTex); bind(prog.comb, 'm', 1, markTex); bind(prog.comb, 'r', 2, GLOWUP ? regTex : markTex);
+        gl.uniform1f(gl.getUniformLocation(prog.comb, 'k'), fadeGain); gl.uniform1f(gl.getUniformLocation(prog.comb, 'a'), regGain);
       });
       src = comb.t;
     }
@@ -403,6 +423,7 @@
     CX = W / 2; CY = H / 2; S = Math.min(W, H) / 1080; F = 1400 * S; LW = 2.2 * Math.max(S, 0.65);
     restW = Math.min(0.44 * H, 0.72 * W); ZR = F * MARK_W / restW;
     grey.width = glc.width = view.width = W; grey.height = glc.height = view.height = H;
+    if (GLOWUP) { rgc.width = W; rgc.height = H; }
     markDirty = true;
     SZ = F * 30;
     const r = rng(1978); stars = [];
@@ -438,6 +459,7 @@
   if (!RM.matches) { try { initGL(); } catch (err) { gl = null; console.error('WebGL2 setup failed, showing the still', err); } }
   layout();
   if (!gl) { t = FIX !== null && !RM.matches ? FIX : HOLD; render(); } else start();
+  if (FLY_IN) view.setAttribute('aria-label', 'Glowing outlines of the Aeroplane mark fly in from behind the viewer and stack into place over a starfield, the mark itself last, then a slow shimmer crosses it and its tip twinkles');
   if (FADE) view.setAttribute('aria-label', 'The glowing outline of the Aeroplane mark slowly appears over a starfield, brightening from deep blue to its full white glow');
   window.__aeroplane = { markPose, HOLD, T1, render: (tt) => { t = tt; render(); } };
   window.__motionDuration = HOLD;
