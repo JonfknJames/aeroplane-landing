@@ -60,10 +60,27 @@
   // to where it is right now", Jon 2026-12-03); the shimmer follows the glow
   const GLOW = 0.9;
   const GS = T1 + GLOW + 0.25, GD = 2.2;            // a slow, bold glisten (Jon, 2026-12-03: "slow the shimmer down")
-  const HOLD = GS + GD + 0.2;                       // from here on nothing but the slow star drift
   const DRIFT = 0.025;                              // the starfield's calm drift (v19's cruise speed), no warp
 
   const params = new URLSearchParams(location.search);
+  // ?intro=fade, the alternative entrance (Jon, 2026-12-03: "slowly appears in place from nothing, getting brighter and
+  // brighter up until its current glow, and no shimmer"): the settled mark, still, its strength ramped from 0 over FD s
+  // starting at FS. The colour map turns that ramp into navy, blue, violet, lavender, then the settled white.
+  const FADE = params.get('intro') === 'fade';
+  const FS = 0.4, FD = 4.0;
+  // The nine stacked taps fill the line's core early, so a plain ramp is 80% bright at 30% strength and then creeps.
+  // This table is the measured inverse (mean brightness of the mark against strength, 2026-12-03): [brightness,
+  // strength] pairs, so the mark brightens at one steady rate and stops at full (one speed, hard stop).
+  const FADE_LUT = [[0, 0], [0.1, 0.054], [0.2, 0.078], [0.3, 0.104], [0.4, 0.136], [0.5, 0.168], [0.6, 0.199],
+    [0.7, 0.238], [0.8, 0.298], [0.85, 0.359], [0.9, 0.463], [0.95, 0.645], [1, 1]];
+  function fadeRamp(u) {
+    for (let i = 1; i < FADE_LUT.length; i++) {
+      const [b1, f1] = FADE_LUT[i];
+      if (u <= b1) { const [b0, f0] = FADE_LUT[i - 1]; return f0 + (f1 - f0) * (u - b0) / (b1 - b0); }
+    }
+    return 1;
+  }
+  const HOLD = FADE ? FS + FD + 0.2 : GS + GD + 0.2; // from here on nothing but the slow star drift
   const FIX = params.has('t') ? Math.max(0, parseFloat(params.get('t')) || 0) : null;   // freeze at t (stills)
   // seek contract (frontend-design.md; motion-seek-shot.js): ?reduce=1 forces the reduced path
   const RMQ = matchMedia('(prefers-reduced-motion: reduce)');
@@ -213,6 +230,7 @@
       gctx.strokeStyle = 'rgba(255,255,255,' + g.toFixed(3) + ')';
       gctx.beginPath(); gctx.moveTo(bx, by); gctx.lineTo(ax + 0.01, ay); gctx.stroke();
     }
+    if (FADE) { drawFade(t); return; }
     layers(t);
     // the mark, last out of the camera. It flies as ONE thin outline and, once landed, glows up over GLOW s into v19's
     // settled look: the nine trail taps drawn at the current pose, which give the settled mark its summed brightness.
@@ -228,6 +246,16 @@
       gctx.lineWidth = LW;
     }
     glisten(t);
+  }
+
+  // the fade entrance: the settled mark's own nine taps at rest, all scaled by one ramp. At u = 1 this draws exactly
+  // what the fly-in's settled frame draws, so both entrances end on the same frame.
+  function drawFade(t) {
+    const u = clamp((t - FS) / FD, 0, 1);
+    if (u <= 0) return;
+    const f = fadeRamp(u), mp = { yaw: 0, pitch: 0, roll: 0, dk: 0, sx: 0, sy: 0, z: ZR };
+    gctx.lineWidth = LW;
+    for (const [, w] of TAPS) strokeModel(MARK, mp, w * smooth(t / 0.8) * f);
   }
 
   // ---- GPU post: three-layer bloom (v19: blur 6, 22, 80 px at 0.6, 0.45, 0.32), Bayer dither, the wire palette
@@ -382,6 +410,7 @@
   if (!RM.matches) { try { initGL(); } catch (err) { gl = null; console.error('WebGL2 setup failed, showing the still', err); } }
   layout();
   if (!gl) { t = FIX !== null && !RM.matches ? FIX : HOLD; render(); } else start();
+  if (FADE) view.setAttribute('aria-label', 'The glowing outline of the Aeroplane mark slowly appears over a starfield, brightening from deep blue to its full white glow');
   window.__aeroplane = { markPose, HOLD, T1, render: (tt) => { t = tt; render(); } };
   window.__motionDuration = HOLD;
   window.__ready = true;

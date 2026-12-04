@@ -5,6 +5,8 @@ viewer and stack into place, the mark itself last, then a slow, bold shimmer wit
 holds. One static page (`index.html`), no build step, served by GitHub Pages.
 
 - `?t=<seconds>` freezes the animation at that moment (for stills); `?reduce=1` shows the reduced-motion still.
+- `?intro=fade` plays the alternative entrance: the settled mark appears in place from nothing and brightens at one
+  steady rate (a measured table undoes the stacked glow saturating early) to the same final frame, with no shimmer.
 - `og.png` is the share image and the fallback when WebGL is unavailable (re-capture it if the look changes).
 - The icons are the page's own settled mark on a transparent background: render a copy of `index.html` with the star
   count set to 0 at `?t=9` in a square viewport of 1.59 x the icon size, then `python -I tools/icon_key.py <render>
