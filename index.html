@@ -116,7 +116,7 @@
   const FRONT = [[MARK[0][0], 1.0]];
 
   // ---- sizes (set by layout): W x H canvas pixels, S = scale against the 1080-line originals, F = focal length
-  let W = 2, H = 2, CX = 1, CY = 1, S = 1, F = 1400, ZR = 1400, restW = 560, SZ = 42000, LW = 2.2;
+  let W = 2, H = 2, CX = 1, CY = 1, S = 1, SM = 1, F = 1400, ZR = 1400, restW = 560, SZ = 42000, LW = 2.2;
   let stars = [];
   const view = document.getElementById('stage');
   const mk = () => document.createElement('canvas');
@@ -168,7 +168,7 @@
   // (Before this: seven rounds of echo copies rising from below, 2026-12-03, all dropped; see git history.)
   function layers(t) {
     if (t < T0 || t > T1 + 0.5) return;
-    gctx.lineWidth = 1.8 * Math.max(S, 0.7);
+    gctx.lineWidth = 1.8 * Math.max(SM, 0.7);
     for (let j = 0; j < NL; j++) {
       const t0 = T0 + j * LAG, land = t0 + FLY;
       if (t < t0 || t > land + 0.45) continue;
@@ -184,7 +184,7 @@
   const GANG = 0.38, NX = Math.cos(GANG), NY = Math.sin(GANG);
   function glint(x, y, e, size) {
     if (e < 0.01) return;
-    const k = S * (size || 1);
+    const k = SM * (size || 1);
     for (const [ax, ay, lw] of [[150, 0, 2.2], [0, 110, 2.2], [46, 46, 1.4], [46, -46, 1.4]]) {
       const x0 = x - ax * e * k, y0 = y - ay * e * k, x1 = x + ax * e * k, y1 = y + ay * e * k;
       const g = gctx.createLinearGradient(x0, y0, x1, y1);
@@ -200,11 +200,11 @@
   function glisten(t) {
     const u = (t - GS) / GD;
     if (u <= -0.05 || u >= 1.05) return;
-    const mp = markPose(t), band = 200 * S, half = restW * 0.6;
+    const mp = markPose(t), band = 200 * SM, half = restW * 0.6;
     const s0 = (CX - half) * NX + (CY - half) * NY - band * 2, s1 = (CX + half) * NX + (CY + half) * NY + band * 2;
     const sc = s0 + (s1 - s0) * smooth(u);
     glctx.globalCompositeOperation = 'source-over'; glctx.clearRect(0, 0, W, H);
-    glctx.globalCompositeOperation = 'lighter'; glctx.lineCap = 'round'; glctx.lineWidth = 10 * Math.max(S, 0.6);
+    glctx.globalCompositeOperation = 'lighter'; glctx.lineCap = 'round'; glctx.lineWidth = 10 * Math.max(SM, 0.6);
     strokeModel(MARK, mp, 1.0, glctx);
     glctx.globalCompositeOperation = 'destination-in';
     const cx = sc * NX, cy = sc * NY;
@@ -218,7 +218,7 @@
       if (!top || y < top[1]) top = [x, y];
     }
     if (top) {
-      const d = (top[0] * NX + top[1] * NY - sc) / (80 * S);
+      const d = (top[0] * NX + top[1] * NY - sc) / (80 * SM);
       glint(top[0], top[1], Math.exp(-d * d), 1.35);
     }
   }
@@ -383,7 +383,7 @@
     levels.forEach((L, i) => {
       pass(prog.copy, L.down.fb, L.down.w, L.down.h, () => bind(prog.copy, 's', 0, src));
       src = L.down.t;
-      const sigma = BLOOM[i][0] * S / L.f;
+      const sigma = BLOOM[i][0] * SM / L.f;
       for (const [from, to, dx, dy] of [[L.down, L.tmp, 1, 0], [L.tmp, L.out, 0, 1]]) {
         pass(prog.blur, to.fb, to.w, to.h, () => {
           bind(prog.blur, 's', 0, from.t);
@@ -404,7 +404,7 @@
     const ctx = view.getContext('2d'); if (!ctx) return;
     const sum = mk(); sum.width = W; sum.height = H; const sctx = sum.getContext('2d');
     sctx.drawImage(grey, 0, 0); sctx.globalCompositeOperation = 'lighter';
-    for (const [r, al] of BLOOM) { sctx.globalAlpha = al; sctx.filter = 'blur(' + (r * S) + 'px)'; sctx.drawImage(grey, 0, 0); }
+    for (const [r, al] of BLOOM) { sctx.globalAlpha = al; sctx.filter = 'blur(' + (r * SM) + 'px)'; sctx.drawImage(grey, 0, 0); }
     const img = sctx.getImageData(0, 0, W, H), d = img.data, lut = new Uint8ClampedArray(768);
     for (let v8 = 0; v8 < 256; v8++) {
       const v = v8 / 255; let j = 0;
@@ -422,8 +422,12 @@
     const MAXPX = 2.6e6;                               // keep phones and 4K screens at a steady frame rate
     if (cw * ch * sc * sc > MAXPX) sc = Math.sqrt(MAXPX / (cw * ch));
     W = Math.max(2, Math.round(cw * sc)); H = Math.max(2, Math.round(ch * sc));
-    CX = W / 2; CY = H / 2; S = Math.min(W, H) / 1080; F = 1400 * S; LW = 2.2 * Math.max(S, 0.65);
+    CX = W / 2; CY = H / 2; S = Math.min(W, H) / 1080; F = 1400 * S;
     restW = Math.min(0.44 * H, 0.72 * W); ZR = F * MARK_W / restW;
+    // SM sizes what belongs to the mark (its lines, glow, shimmer, twinkle) from the mark itself. On a landscape screen
+    // that is S exactly; on a portrait phone the mark is 0.72 x the width, about 1.64 x larger against S, and sizing
+    // its lines and bloom by S drew them ~61% as thick as desktop (Jon, 2026-12-04: "mobile doesn't look the same").
+    SM = H <= W ? S : restW / (0.44 * 1080); LW = 2.2 * Math.max(SM, 0.65);
     grey.width = glc.width = view.width = W; grey.height = glc.height = view.height = H;
     if (GLOWUP) { rgc.width = W; rgc.height = H; }
     markDirty = true;
