@@ -123,13 +123,16 @@
   // each where the mark was j * LAG ago, so they stack below it and close up as it brakes into place. Each copy is
   // dimmer than the one above, so the colour map runs the stack white, lavender, violet, deep blue. Gone 0.5 s after.
   // (first cut 0.07 s / 0.85 / 0.78 summed to white where the copies overlapped: spaced and dimmed so each keeps a colour)
-  const LAYERS = 6, LAG = 0.1, TOP = 0.55, FALL = 0.7;
+  // Jon, 2026-12-03: "a little too smooth and modern. The layers need to be staggered more ... fewer of them": four
+  // copies, twice the spacing, and each copy HELD on a 12 fps step so it jumps from place to place as the
+  // operators' frame-by-frame passes did, instead of gliding.
+  const LAYERS = 4, LAG = 0.2, TOP = 0.55, FALL = 0.62, STEP_FPS = 12;
   function echoes(t) {
-    const fade = 1 - smooth((t - T1) / 0.5);
+    const fade = 1 - smooth((t - T1 - 0.1) / 0.5);
     if (fade <= 0 || t < T0) return;
     gctx.lineWidth = 2.4 * Math.max(S, 0.7);
     for (let j = 1; j <= LAYERS; j++) {
-      const tt = t - j * LAG;
+      const tt = T0 + Math.floor((t - j * LAG - T0) * STEP_FPS) / STEP_FPS;
       if (tt < T0) break;
       const mp = markPose(tt);
       strokeModel(FRONT, { yaw: 0, pitch: 0, roll: 0, dk: 0, sx: mp.sx, sy: mp.sy, z: mp.z }, fade * TOP * Math.pow(FALL, j - 1));
