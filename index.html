@@ -341,7 +341,7 @@
   }
   function target(w, h) { const t = tex(w, h), fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return { t, fb, w, h }; }
   function initGL() {
-    gl = view.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: FIX !== null });
+    gl = view.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: FIX !== null || RM.matches });
     if (!gl) return false;
     halfFloat = !!gl.getExtension('EXT_color_buffer_float');
     prog = { copy: compile(FS_COPY), blur: compile(FS_BLUR), fin: compile(FS_FINAL), comb: compile(FS_COMB) };
@@ -399,20 +399,63 @@
     });
   }
 
-  // ---- no WebGL2: the settled frame once, through v19's own CPU path (canvas blur, then the palette per pixel)
+  // ---- no WebGL2: the settled frame once, on the CPU, by the GPU path's own steps (halve to 1/2, 1/4, 1/8, Gaussian
+  // blur each in float, add them at BLOOM's weights with bilinear upsampling, Bayer dither, the palette). It used canvas
+  // filter blur stacked in 8 bits: weaker than the GPU's glow, and none at all where filter is missing (Safari < 18).
+  function halve(src, w, h) {
+    const w2 = Math.max(1, Math.round(w / 2)), h2 = Math.max(1, Math.round(h / 2)), out = new Float32Array(w2 * h2);
+    for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) {
+      const x0 = Math.min(w - 1, 2 * x), y0 = Math.min(h - 1, 2 * y), x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1);
+      out[y * w2 + x] = 0.25 * (src[y0 * w + x0] + src[y0 * w + x1] + src[y1 * w + x0] + src[y1 * w + x1]);
+    }
+    return { a: out, w: w2, h: h2 };
+  }
+  function gauss(L, sigma) {                          // the blur shader's kernel: exp(-i^2 / 2 sigma^2), |i| <= 2.5 sigma
+    const n = Math.min(63, Math.ceil(2.5 * sigma)), k = new Float32Array(n + 1);
+    let ws = 1; k[0] = 1;
+    for (let i = 1; i <= n; i++) { k[i] = Math.exp(-0.5 * i * i / (sigma * sigma)); ws += 2 * k[i]; }
+    const { a, w, h } = L, tmp = new Float32Array(w * h), out = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let acc = a[y * w + x];
+      for (let i = 1; i <= n; i++) acc += k[i] * (a[y * w + Math.min(w - 1, x + i)] + a[y * w + Math.max(0, x - i)]);
+      tmp[y * w + x] = acc / ws;
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let acc = tmp[y * w + x];
+      for (let i = 1; i <= n; i++) acc += k[i] * (tmp[Math.min(h - 1, y + i) * w + x] + tmp[Math.max(0, y - i) * w + x]);
+      out[y * w + x] = acc / ws;
+    }
+    return { a: out, w, h };
+  }
+  function sample(L, u, v) {                          // bilinear, as the GPU samples the bloom levels
+    const fx = Math.min(Math.max(u * L.w - 0.5, 0), L.w - 1), fy = Math.min(Math.max(v * L.h - 0.5, 0), L.h - 1);
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(L.w - 1, x0 + 1), y1 = Math.min(L.h - 1, y0 + 1);
+    const tx = fx - x0, ty = fy - y0, a = L.a;
+    return (a[y0 * L.w + x0] * (1 - tx) + a[y0 * L.w + x1] * tx) * (1 - ty) + (a[y1 * L.w + x0] * (1 - tx) + a[y1 * L.w + x1] * tx) * ty;
+  }
   function cpuPost() {
     const ctx = view.getContext('2d'); if (!ctx) return;
-    const sum = mk(); sum.width = W; sum.height = H; const sctx = sum.getContext('2d');
-    sctx.drawImage(grey, 0, 0); sctx.globalCompositeOperation = 'lighter';
-    for (const [r, al] of BLOOM) { sctx.globalAlpha = al; sctx.filter = 'blur(' + (r * SM) + 'px)'; sctx.drawImage(grey, 0, 0); }
-    const img = sctx.getImageData(0, 0, W, H), d = img.data, lut = new Uint8ClampedArray(768);
+    const src = gctx.getImageData(0, 0, W, H).data, g = new Float32Array(W * H);
+    for (let i = 0; i < g.length; i++) g[i] = src[4 * i] / 255;
+    let L = { a: g, w: W, h: H };
+    const blurred = BLOOM.map(([r], i) => { L = halve(L.a, L.w, L.h); return gauss(L, Math.max(0.5, r * SM / (2 << i))); });
+    const lut = new Uint8ClampedArray(768);
     for (let v8 = 0; v8 < 256; v8++) {
       const v = v8 / 255; let j = 0;
       while (j < STOPS.length - 2 && v > STOPS[j + 1][0]) j++;
-      const [a0, c0] = STOPS[j], [a1, c1] = STOPS[j + 1]; let u = (v - a0) / (a1 - a0); u = u * u * (3 - 2 * u);
-      for (let c = 0; c < 3; c++) lut[v8 * 3 + c] = c0[c] + (c1[c] - c0[c]) * u;
+      const [a0, c0] = STOPS[j], [a1, c1] = STOPS[j + 1]; let u = clamp((v - a0) / (a1 - a0), 0, 1); u = u * u * (3 - 2 * u);
+      for (let c = 0; c < 3; c++) lut[v8 * 3 + c] = Math.round(255 * (c0[c] / 255 + (c1[c] - c0[c]) / 255 * u));
     }
-    for (let p = 0; p < d.length; p += 4) { const v = d[p] * 3; d[p] = lut[v]; d[p + 1] = lut[v + 1]; d[p + 2] = lut[v + 2]; d[p + 3] = 255; }
+    const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+    const img = ctx.createImageData(W, H), d = img.data;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const u = (x + 0.5) / W, v = (y + 0.5) / H;
+      let s = g[y * W + x];
+      for (let i = 0; i < 3; i++) s += BLOOM[i][1] * sample(blurred[i], u, v);
+      const dd = (BAYER[((H - 1 - y) & 3) * 4 + (x & 3)] + 0.5) / 16 - 0.5;
+      const v8 = clamp(Math.floor(clamp(s, 0, 1) * 255 + 2 * dd + 0.5), 0, 255), p = 4 * (y * W + x);
+      d[p] = lut[v8 * 3]; d[p + 1] = lut[v8 * 3 + 1]; d[p + 2] = lut[v8 * 3 + 2]; d[p + 3] = 255;
+    }
     ctx.putImageData(img, 0, 0);
   }
 
@@ -464,12 +507,27 @@
   view.addEventListener('webglcontextlost', (ev) => { ev.preventDefault(); });
   view.addEventListener('webglcontextrestored', () => { initGL(); sizeGL(); if (!running) render(); });
 
-  // reduced motion never boots WebGL: the settled still is drawn once on the 2D path
-  if (!RM.matches) { try { initGL(); } catch (err) { gl = null; console.error('WebGL2 setup failed, showing the still', err); } }
+  // Reduced motion gets the settled still, drawn ONCE on the GPU like every other visitor's frame. It used to skip WebGL
+  // for the 2D path, whose glow came out weaker (mean 16.4 against 21.0) and vanished where canvas filter is missing
+  // (Safari before 18): on such a phone the mark had almost no glow (Jon, 2026-12-04: "on mobile, the glow isn't as dramatic").
+  // ?nogl=1 forces the 2D fallback, for testing it.
+  if (params.get('nogl') !== '1') { try { initGL(); } catch (err) { gl = null; console.error('WebGL2 setup failed, showing the still', err); } }
   layout();
   if (!gl) { t = FIX !== null && !RM.matches ? FIX : HOLD; render(); } else start();
   if (FLY_IN) view.setAttribute('aria-label', 'Glowing outlines of the Aeroplane mark fly in from behind the viewer and stack into place over a starfield, the mark itself last, then a slow shimmer crosses it and its tip twinkles');
   if (FADE) view.setAttribute('aria-label', 'The glowing outline of the Aeroplane mark slowly appears over a starfield, brightening from deep blue to its full white glow');
+  // ?debug=1: what this device does, shown on the page itself (nothing is sent anywhere)
+  if (params.get('debug') === '1') {
+    const el = document.createElement('pre');
+    el.style.cssText = 'position:fixed;left:8px;bottom:8px;margin:0;padding:6px 8px;font:11px/1.4 ui-monospace,monospace;' +
+      'color:#cfd0ff;background:rgba(6,8,30,.85);border:1px solid #3a3d8a;z-index:9;white-space:pre-wrap;max-width:calc(100% - 16px)';
+    el.textContent = 'path: ' + (gl ? 'GPU (WebGL2)' : 'CPU fallback') + '   float buffers: ' + (gl ? (halfFloat ? 'yes' : 'no') : '-') +
+      '\nreduce motion: ' + (RM.matches ? 'on' : 'off') + '   intro: ' + (FADE ? 'fade' : FLY_IN ? 'fly' : 'glow-up') +
+      '\nscreen: ' + view.clientWidth + 'x' + view.clientHeight + ' pt @' + (window.devicePixelRatio || 1) + 'x   canvas: ' + W + 'x' + H +
+      '\nmark scale: ' + SM.toFixed(3) + '   line: ' + LW.toFixed(2) + ' px   star: ' + STW.toFixed(2) + ' px' +
+      '\n' + navigator.userAgent;
+    document.body.appendChild(el);
+  }
   window.__aeroplane = { markPose, HOLD, T1, render: (tt) => { t = tt; render(); } };
   window.__motionDuration = HOLD;
   window.__ready = true;

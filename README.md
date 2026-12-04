@@ -17,4 +17,6 @@ there from the first frame with a dim glow (one copy of its outline at half stre
   count set to 0 at `?t=15` in a square viewport of 1.59 x the icon size, then `python -I tools/icon_key.py <render>
   <size> <out>` keys the navy out exactly. `favicon-32.png` is a 96 px icon scaled down (a native 32 px render fills
   in solid), `favicon-64.png` a 128 px one scaled down, `apple-touch-icon.png` a native 180 px render.
-- Visitors with reduced motion on see the settled mark at once, drawn without WebGL.
+- Visitors with reduced motion on see the settled mark at once, drawn once on the GPU (the same frame as everyone
+  else). Without WebGL2 the page draws that still on the CPU, computing the glow itself (no canvas `filter`, which
+  older Safari lacks); `?nogl=1` forces that path for testing, `?debug=1` shows which path a device takes.
