@@ -119,23 +119,23 @@
     }
   }
 
-  // '70s layered pulse (takeover's echo stack), turned into the entrance: flat outline copies follow the rising mark,
-  // each where the mark was j * LAG ago, so they stack below it and close up as it brakes into place. Each copy is
-  // dimmer than the one above, so the colour map runs the stack white, lavender, violet, deep blue. Gone 0.5 s after.
-  // (first cut 0.07 s / 0.85 / 0.78 summed to white where the copies overlapped: spaced and dimmed so each keeps a colour)
-  // Jon, 2026-12-03: "a little too smooth and modern. The layers need to be staggered more ... fewer of them": four
-  // copies, twice the spacing, and each copy HELD on a 12 fps step so it jumps from place to place as the
-  // operators' frame-by-frame passes did, instead of gliding.
-  const LAYERS = 4, LAG = 0.2, TOP = 0.55, FALL = 0.62, STEP_FPS = 12;
+  // '70s layered pulse (takeover's echo stack), turned into the entrance: flat outline copies ride under the rising
+  // mark, a FIXED screen gap apart (GAP x the mark's width), and the stack closes up like an accordion only as the
+  // mark brakes into place. Each copy is dimmer than the one above, so the colour map runs the stack white, lavender,
+  // violet, deep blue. Gone 0.4 s after the landing.
+  // History (Jon, 2026-12-03): six copies 0.07-0.1 s apart in time read "too smooth and modern"; four copies 0.2 s apart
+  // held on 12 fps steps "stutters too much ... the layers need to be more separated". A time lag bunches the copies
+  // wherever the mark slows, so the spacing is now in screen space and the motion is smooth.
+  // Then three copies, the gap widened, and the lead's motion smear dropped (its close-packed taps read as more layers).
+  const LAYERS = 3, GAP = 0.4, TOP = 0.55, FALL = 0.6;
   function echoes(t) {
-    const fade = 1 - smooth((t - T1 - 0.1) / 0.5);
+    const fade = 1 - smooth((t - T1) / 0.4);
     if (fade <= 0 || t < T0) return;
+    const mp = markPose(t), close = 1 - smooth((t - (T1 - 0.8)) / 0.9);   // gap held, then shut by T1 + 0.1
     gctx.lineWidth = 2.4 * Math.max(S, 0.7);
     for (let j = 1; j <= LAYERS; j++) {
-      const tt = T0 + Math.floor((t - j * LAG - T0) * STEP_FPS) / STEP_FPS;
-      if (tt < T0) break;
-      const mp = markPose(tt);
-      strokeModel(FRONT, { yaw: 0, pitch: 0, roll: 0, dk: 0, sx: mp.sx, sy: mp.sy, z: mp.z }, fade * TOP * Math.pow(FALL, j - 1));
+      const sy = mp.sy + j * GAP * restW * close;
+      strokeModel(FRONT, { yaw: 0, pitch: 0, roll: 0, dk: 0, sx: mp.sx, sy, z: mp.z }, fade * TOP * Math.pow(FALL, j - 1));
     }
     gctx.lineWidth = LW;
   }
@@ -204,10 +204,10 @@
       gctx.beginPath(); gctx.moveTo(bx, by); gctx.lineTo(ax + 0.01, ay); gctx.stroke();
     }
     gctx.lineWidth = LW;
-    for (const [k, w] of TAPS) {
-      const tt = t - k * DT, mp = markPose(tt);
-      if (mp.on) strokeModel(MARK, mp, w * I);
-    }
+    // v19's trail taps, all drawn at the CURRENT pose: no motion smear while the mark rises (the echo stack is its
+    // trail now, Jon 2026-12-03), and the settled mark keeps exactly v19's summed brightness.
+    const mp = markPose(t);
+    if (mp.on) for (const [, w] of TAPS) strokeModel(MARK, mp, w * I);
     echoes(t);
     glisten(t);
   }
