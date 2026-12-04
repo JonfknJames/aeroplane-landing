@@ -25,7 +25,7 @@
 </head>
 <body>
 <h1 class="sr">Aeroplane Vision</h1>
-<canvas id="stage" role="img" aria-label="Glowing outlines of the Aeroplane mark fly in from behind the viewer and stack into place over a starfield, the mark itself last, then a shimmer crosses it and its corners twinkle"></canvas>
+<canvas id="stage" role="img" aria-label="Glowing outlines of the Aeroplane mark fly in from behind the viewer and stack into place over a starfield, the mark itself last, then a slow shimmer crosses it and its tip twinkles"></canvas>
 <script>
 // Aeroplane Vision landing page (2026-12-03). A live port of the approved Scanimate pieces:
 //  - the deep-space wireframe fly-in, version 19 (out/scanimate-aeroplane-fly/index.v19.src.html): starfield (now only
@@ -59,7 +59,7 @@
   // it lands thin, then glows up to its settled look ("when it lands, it would be nice if it was thin and then glowed
   // to where it is right now", Jon 2026-12-03); the shimmer follows the glow
   const GLOW = 0.9;
-  const GS = T1 + GLOW + 0.25, GD = 1.3;            // a slower, bolder glisten ("dramatic shimmer")
+  const GS = T1 + GLOW + 0.25, GD = 2.2;            // a slow, bold glisten (Jon, 2026-12-03: "slow the shimmer down")
   const HOLD = GS + GD + 0.2;                       // from here on nothing but the slow star drift
   const DRIFT = 0.025;                              // the starfield's calm drift (v19's cruise speed), no warp
 
@@ -148,7 +148,7 @@
 
   // v19's glisten on the settled mark, made bolder ("a dramatic shimmer with the twinkles", Jon 2026-12-03): a wider
   // "/" band sweeps left to right more slowly, the wires inside it redrawn wider and at full strength so the bloom
-  // carries a travelling sheen, and a four-point twinkle flares on each of the three outer corners as the band crosses.
+  // carries a travelling sheen, and one four-point twinkle flares on the apex as the band crosses it.
   const GANG = 0.38, NX = Math.cos(GANG), NY = Math.sin(GANG);
   function glint(x, y, e, size) {
     if (e < 0.01) return;
@@ -180,16 +180,14 @@
     g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.5, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
     glctx.fillStyle = g; glctx.fillRect(0, 0, W, H);
     gctx.drawImage(glc, 0, 0);
-    // the three outer corners: the apex (highest), bottom-left (least x - y), bottom-right (most x + y)
-    let top = null, bl = null, br = null;
+    // one twinkle, on the apex (the highest point), as the band crosses it (Jon: "one twinkle instead of three")
+    let top = null;
     for (const s of MARK[0][0]) if (project(s, mp, buf)) for (const [x, y] of [[buf[0], buf[1]], [buf[2], buf[3]]]) {
       if (!top || y < top[1]) top = [x, y];
-      if (!bl || x - y < bl[0] - bl[1]) bl = [x, y];
-      if (!br || x + y > br[0] + br[1]) br = [x, y];
     }
-    for (const c of [top, bl, br]) if (c) {
-      const d = (c[0] * NX + c[1] * NY - sc) / (80 * S);
-      glint(c[0], c[1], Math.exp(-d * d), 1.35);
+    if (top) {
+      const d = (top[0] * NX + top[1] * NY - sc) / (80 * S);
+      glint(top[0], top[1], Math.exp(-d * d), 1.35);
     }
   }
 
