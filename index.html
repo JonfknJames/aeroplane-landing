@@ -47,10 +47,16 @@
   function rng(seed) { return function () { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
   // ---- timing (s). Jon, 2026-12-03: "get rid of the space warp intro ... the multicoloured layer pulse from below
-  // upwards into place, and then do the shimmer". The mark rises from below the frame T0 -> T1 with its echo stack
-  // closing up under it; the glisten follows 0.6 s after it plants. No other pulse (he disliked the double one).
-  const T0 = 0.6, T1 = 2.0;
-  const GS = T1 + 0.6, GD = 0.95;
+  // upwards into place, and then do the shimmer"; then "I don't like how the animation changes pace, there should be
+  // more layers, more spaced out for a longer lasting animation. Research vintage scanimate examples".
+  // From the reels (study receipt kept off this public repo, workspace out/aeroplane-landing-refs/): moves came off RAMP generators, so one steady speed and a hard stop;
+  // echo copies sit at EQUAL steps (cic-1417, motion-cic-echo-build), many of them, each its own colour band.
+  // So the mark rises at one speed T0 -> T1 and stops dead; LAYERS copies follow on the same ramp, LAG s apart (equal
+  // spacing, since the speed never changes), and each keeps rising into the mark after it has stopped, landing one
+  // after another. The glisten follows the last arrival. No other pulse (he disliked the double one).
+  const T0 = 0.5, T1 = 2.1, LAYERS = 6, LAG = 0.65;
+  const TLAST = T1 + LAYERS * LAG;                  // the last copy lands
+  const GS = TLAST + 0.4, GD = 0.95;
   const HOLD = GS + GD + 0.2;                       // from here on nothing but the slow star drift
   const DRIFT = 0.025;                              // the starfield's calm drift (v19's cruise speed), no warp
 
@@ -86,14 +92,14 @@
   // the starfield's travel at a constant drift: a pure function of t
   const travel = (t) => DRIFT * t;
 
+  // the ramp: screen px still to travel at time t, falling at one speed from the start (top of the mark just under the
+  // bottom edge) to 0, then held at 0. Linear on purpose: a ramp generator, no ease.
+  const rise = (t) => (H * 0.5 + restW * 0.6) * (1 - clamp((t - T0) / (T1 - T0), 0, 1));
   function markPose(t) {
-    const u = clamp((t - T0) / (T1 - T0), 0, 1);
-    const left = Math.pow(1 - u, 2.2);                 // share of the rise still to go: fast off the edge, brakes late
-    // starts with its top just under the bottom edge, rises face-on as a solid wire (perspective shows its underside),
-    // and flattens to the line art over the last 0.4 s (takeover: the logo's true shape)
-    // (extrusion at 0.35 of its depth while rising: Jon, 2026-12-03, the rising logos "less thick")
+    // rises face-on as a thin solid wire (perspective shows its underside) and flattens to the line art over the last
+    // 0.4 s (takeover: the logo's true shape); extrusion at 0.35 of its depth ("less thick", Jon 2026-12-03)
     return { yaw: 0, pitch: 0, roll: 0, dk: 0.35 * (1 - smooth((t - (T1 - 0.4)) / 0.4)),
-             sx: 0, sy: (H * 0.5 + restW * 0.6) * left, z: ZR, on: t >= T0 };
+             sx: 0, sy: rise(t), z: ZR, on: t >= T0 };
   }
 
   const buf = [0, 0, 0, 0];
@@ -123,25 +129,23 @@
     }
   }
 
-  // '70s layered pulse (takeover's echo stack), turned into the entrance: flat outline copies ride under the rising
-  // mark, a FIXED screen gap apart (GAP x the mark's width), and the stack closes up like an accordion only as the
-  // mark brakes into place. Each copy is dimmer than the one above, so the colour map runs the stack white, lavender,
-  // violet, deep blue. Gone 0.4 s after the landing.
-  // History (Jon, 2026-12-03): six copies 0.07-0.1 s apart in time read "too smooth and modern"; four copies 0.2 s apart
-  // held on 12 fps steps "stutters too much ... the layers need to be more separated". A time lag bunches the copies
-  // wherever the mark slows, so the spacing is now in screen space and the motion is smooth.
-  // Then three copies, the gap widened, and the lead's motion smear dropped (its close-packed taps read as more layers).
-  // Then (Jon: "more vague / less thick ... more spaced out"; the finished frame "is perfect"): hairline copies,
-  // dimmer, half again the gap. None of this touches the settled frame.
-  const LAYERS = 3, GAP = 0.6, TOP = 0.42, FALL = 0.6;
+  // '70s layered pulse (takeover's echo stack), turned into the entrance: hairline outline copies on the mark's own
+  // ramp, copy j started j * LAG later, so they rise in an evenly spaced column under it and, after the mark stops,
+  // keep coming up and land in it one by one, each fading out over its last stretch so the settled mark is untouched.
+  // Each copy is dimmer than the one before, so the colour map runs them lavender, violet, blue, deep blue.
+  // History (Jon, 2026-12-03): 6 copies 0.07-0.1 s apart read "too smooth and modern"; 4 held on 12 fps steps "stutters
+  // too much"; 3 at a fixed gap that shut like an accordion, then "more vague / less thick ... more spaced out"; then
+  // "changes pace ... more layers, more spaced out for a longer lasting animation": the eased rise bunched them.
+  const TOP = 0.42, FALL = 0.82;
   function echoes(t) {
-    const fade = 1 - smooth((t - T1) / 0.4);
-    if (fade <= 0 || t < T0) return;
-    const mp = markPose(t), close = 1 - smooth((t - (T1 - 0.8)) / 0.9);   // gap held, then shut by T1 + 0.1
+    if (t < T0 || t > TLAST + 0.05) return;
+    const near = 0.3 * restW;                          // a copy fades out over its last 0.3 mark-widths
     gctx.lineWidth = 1.4 * Math.max(S, 0.7);
     for (let j = 1; j <= LAYERS; j++) {
-      const sy = mp.sy + j * GAP * restW * close;
-      strokeModel(FRONT, { yaw: 0, pitch: 0, roll: 0, dk: 0, sx: mp.sx, sy, z: mp.z }, fade * TOP * Math.pow(FALL, j - 1));
+      const sy = rise(t - j * LAG);
+      if (sy <= 0) continue;                           // landed: it is part of the mark now
+      if (sy > H * 0.5 + restW * 0.6) continue;        // not up from under the edge yet
+      strokeModel(FRONT, { yaw: 0, pitch: 0, roll: 0, dk: 0, sx: 0, sy, z: ZR }, smooth(sy / near) * TOP * Math.pow(FALL, j - 1));
     }
     gctx.lineWidth = LW;
   }
