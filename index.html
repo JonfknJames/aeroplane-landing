@@ -56,7 +56,10 @@
   const T0 = 0.3, NL = 6, LAG = 0.24, FLY = 1.5, Z0 = 8;   // Z0 14 left the first 0.6 s nearly empty
   const TM = T0 + NL * LAG;                         // the mark's own launch
   const T1 = TM + FLY;                              // the mark lands
-  const GS = T1 + 0.35, GD = 1.3;                   // a slower, bolder glisten ("dramatic shimmer")
+  // it lands thin, then glows up to its settled look ("when it lands, it would be nice if it was thin and then glowed
+  // to where it is right now", Jon 2026-12-03); the shimmer follows the glow
+  const GLOW = 0.9;
+  const GS = T1 + GLOW + 0.25, GD = 1.3;            // a slower, bolder glisten ("dramatic shimmer")
   const HOLD = GS + GD + 0.2;                       // from here on nothing but the slow star drift
   const DRIFT = 0.025;                              // the starfield's calm drift (v19's cruise speed), no warp
 
@@ -213,11 +216,19 @@
       gctx.beginPath(); gctx.moveTo(bx, by); gctx.lineTo(ax + 0.01, ay); gctx.stroke();
     }
     layers(t);
-    // the mark, last out of the camera: v19's trail taps, all drawn at the CURRENT pose (no motion smear), so the
-    // settled mark keeps exactly v19's summed brightness; it fades in over its first 0.2 s like the layers
-    const mp = markPose(t), a = smooth((t - TM) / 0.2);
-    gctx.lineWidth = LW;
-    if (mp.on) for (const [, w] of TAPS) strokeModel(MARK, mp, w * I * a);
+    // the mark, last out of the camera. It flies as ONE thin outline and, once landed, glows up over GLOW s into v19's
+    // settled look: the nine trail taps drawn at the current pose, which give the settled mark its summed brightness.
+    // Perf (2026-12-03, Jon: "stutters halfway through ... consistent"): the nine taps drawn while the mark was huge
+    // dropped the GPU to 12-15 fps for the whole flight (frame work 1-2 ms, frame gaps 67-100 ms, frametime.js), so
+    // the taps only start once it is small. At g = 1 the thin pass is skipped: the settled frame is unchanged.
+    const mp = markPose(t);
+    if (mp.on) {
+      const a = smooth((t - TM) / 0.2), g = smooth((t - T1) / GLOW);
+      if (g < 1) { gctx.lineWidth = LW * 0.5; strokeModel(FRONT, mp, 0.75 * (1 - g) * I * a); }
+      gctx.lineWidth = LW * (0.5 + 0.5 * g);
+      if (g > 0) for (const [, w] of TAPS) strokeModel(MARK, mp, w * I * g);
+      gctx.lineWidth = LW;
+    }
     glisten(t);
   }
 
