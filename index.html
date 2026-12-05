@@ -37,7 +37,7 @@
 (() => {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (new URLSearchParams(location.search).get('music') === '0' || !AC) return;
-  const MUSIC_GAIN = 0.44, MUSIC_FADE = 0.4, FLOOR = 0.001;   // gain: Jon, "a little louder" twice (0.25, 0.33, 0.44); FLOOR: -48 dB, an exponential ramp's start
+  const MUSIC_GAIN = 0.5, MUSIC_FADE = 0.4, FLOOR = 0.001;   // gain: Jon asked for louder three times (0.25, 0.33, 0.44, 0.5 = +13.6%); FLOOR: -48 dB, an exponential ramp's start
   const ext = document.createElement('audio').canPlayType('audio/ogg; codecs="vorbis"') !== '' ? 'ogg' : 'm4a';
   const XF = ext === 'ogg' ? 0.04 : 0.1, base = 'music/voidfare-drumless-loop30-stereo';
   const load = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(url + ' ' + r.status); return r.arrayBuffer(); });
