@@ -19,7 +19,7 @@ there from the first frame with a dim glow (one copy of its outline at half stre
   motion; `?press=0..1` holds a level for stills.
 - Music (temporary): `music/voidfare-drumless-loop30-stereo.ogg` (M4A where OGG Vorbis can't play), a 30-bar loop
   whose end crossfades into its start, played through Web Audio as one looping buffer (no gap at the join) at gain
-  0.5 (`MUSIC_GAIN`). The player is a small script in `<head>`, so it starts before the graphics are set up. It
+  0.6 (`MUSIC_GAIN`). The player is a small script in `<head>`, so it starts before the graphics are set up. It
   starts on `music/...-head.ogg` (the loop's first 6 bars, the same samples, 371 KB), then the full loop downloads
   and takes over mid-head at the same sample, crossfaded over 40 ms (100 ms for M4A). Where the browser blocks
   sound until the visitor interacts, the first touch, click or key starts it (the browser's rule). It pauses in a
